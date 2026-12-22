@@ -168,6 +168,106 @@ export async function getSessionVersion(accountId: string): Promise<number> {
   return Number(rows[0]?.v ?? 0);
 }
 
+/** 환경변수 ACCOUNT_RECOVERY_CODE(시크릿)가 설정됐는지 */
+export function recoveryConfigured(): boolean {
+  return Boolean(process.env.ACCOUNT_RECOVERY_CODE?.trim());
+}
+
+/**
+ * 공유 복구 코드 허용 여부.
+ * 공유 코드는 계정이 1개뿐인 개인용일 때만 허용한다 (여러 계정이면 남의 비밀번호를
+ * 공유 코드 하나로 바꿀 수 있으므로 차단).
+ */
+export async function recoveryOpen(): Promise<boolean> {
+  if (!recoveryConfigured()) return false;
+  const rows = await sql<{ n: string }>(
+    `select count(*)::text as n from accounts`,
+  );
+  return Number(rows[0]?.n ?? 0) <= 1;
+}
+
+function recoveryCodeMatches(raw: string): boolean {
+  const expected = process.env.ACCOUNT_RECOVERY_CODE?.trim() ?? "";
+  if (!expected || !raw) return false;
+  const a = Buffer.from(raw);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * 복구 코드로 비밀번호 재설정. 세션은 발급하지 않는다 — 새 비밀번호로 다시 로그인해야 한다.
+ * 성공 시 기존 모든 세션을 무효화하도록 session_version 을 올린다.
+ */
+export async function recoverPasswordWithCode(
+  usernameRaw: string,
+  recoveryCode: string,
+  newPassword: string,
+): Promise<
+  | { ok: true; username: string }
+  | { ok: false; message: string; status: number }
+> {
+  if (!recoveryConfigured()) {
+    return {
+      ok: false,
+      status: 503,
+      message:
+        "복구 코드가 아직 설정되지 않았어요. 환경변수 ACCOUNT_RECOVERY_CODE를 넣어 주세요.",
+    };
+  }
+
+  const passwordError = validatePassword(newPassword);
+  if (passwordError) {
+    return { ok: false, status: 400, message: passwordError };
+  }
+
+  const username = normalizeUsername(usernameRaw);
+  if (!username || !recoveryCodeMatches(recoveryCode)) {
+    return {
+      ok: false,
+      status: 401,
+      message: "아이디 또는 복구 코드가 달라요.",
+    };
+  }
+
+  const row = await findAccountRow(username);
+  if (!row) {
+    return {
+      ok: false,
+      status: 401,
+      message: "아이디 또는 복구 코드가 달라요.",
+    };
+  }
+
+  if (!(await recoveryOpen())) {
+    return {
+      ok: false,
+      status: 403,
+      message:
+        "계정이 2개 이상일 때는 복구 코드로 비밀번호를 바꿀 수 없어요.",
+    };
+  }
+
+  const salt = randomBytes(16).toString("hex");
+  const passwordHash = await hashPassword(newPassword, salt);
+  await sql(
+    `update accounts
+        set password_hash = $2,
+            salt = $3,
+            recovered_at = now(),
+            session_version = coalesce(session_version, 0) + 1
+      where id = $1::uuid`,
+    [row.id, passwordHash, salt],
+  );
+  await sql(
+    `insert into password_recoveries (id, user_id)
+     values ($1::uuid, $2::uuid)`,
+    [crypto.randomUUID(), row.id],
+  );
+
+  return { ok: true, username: row.username };
+}
+
 export async function isSessionVersionValid(session: {
   sub: string;
   sv?: number;
