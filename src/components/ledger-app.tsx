@@ -20,7 +20,16 @@ import { AnimatedModal } from "@/components/animated-modal";
 import { AuthGate } from "@/components/auth-gate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatWon, formatWonInput, formatWonNumber, parseWonInput } from "@/lib/money";
+import {
+  formatManWon,
+  formatManWonInput,
+  formatWon,
+  formatWonInput,
+  formatWonNumber,
+  parseManWonInput,
+  parseWonInput,
+  toManWonInput,
+} from "@/lib/money";
 import { parseCardSmsForLedger } from "@/lib/card-sms";
 import {
   isLedgerDesktop,
@@ -90,6 +99,10 @@ function detectFramed(): boolean {
 
 function money(amount: number, hide: boolean): string {
   return hide ? "••••" : formatWon(amount);
+}
+
+function compactMoney(amount: number, hide: boolean): string {
+  return hide ? "••••" : formatManWon(amount);
 }
 
 function formatRatio(ratio: number): string {
@@ -914,6 +927,33 @@ function WonInput({
   );
 }
 
+function ManWonInput({
+  value,
+  onChange,
+  placeholder,
+  className,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex items-center gap-2", className)}>
+      <Input
+        value={value}
+        onChange={(e) => onChange(formatManWonInput(e.target.value))}
+        placeholder={placeholder}
+        inputMode="decimal"
+        className="min-w-0 flex-1"
+      />
+      <span className="shrink-0 text-[13px] font-semibold text-[#8B95A1] dark:text-[#8B95A1]">
+        만원
+      </span>
+    </div>
+  );
+}
+
 function QuickAmountButtons({
   amount,
   onAdd,
@@ -971,7 +1011,7 @@ function TodayCardStrip({
         onClick={onGoSettings}
       >
         <span className="text-[12px] text-[#8B95A1]">
-          카드를 추가하면 카드별 이번 달 사용액을 모아 보여요
+          아직 등록한 카드가 없어요
         </span>
         <span className="shrink-0 text-[12px] font-semibold text-[#1F9D6A]">
           설정에서 추가
@@ -983,7 +1023,7 @@ function TodayCardStrip({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between px-0.5">
         <p className="text-[11px] font-medium text-[#8B95A1]">
-          이번 달 카드 · 누르면 이 카드 내역만 보여요
+          이번 달 카드
         </p>
         <button
           type="button"
@@ -993,7 +1033,7 @@ function TodayCardStrip({
           설정에서 관리
         </button>
       </div>
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 py-2">
         {cards.map((card) => {
           const tone: MeterTone =
             card.status === "over" ? "over" : card.status === "warn" ? "warn" : "green";
@@ -1004,10 +1044,10 @@ function TodayCardStrip({
               type="button"
               aria-pressed={active}
               className={cn(
-                "min-w-[164px] shrink-0 rounded-2xl px-3.5 py-3 text-left ring-1 transition-colors",
+                "min-w-[164px] shrink-0 rounded-2xl border-2 border-transparent px-3.5 py-3 text-left transition-colors",
                 active
-                  ? "bg-white ring-[#1F9D6A] shadow-[0_2px_10px_rgba(31,157,106,0.16)] dark:bg-[#1C212B]"
-                  : "bg-[#F7F8FA] ring-black/[0.04] dark:bg-[#1C212B] dark:ring-white/[0.05]",
+                  ? "border-[#1F9D6A] bg-white shadow-[0_2px_10px_rgba(31,157,106,0.16)] dark:bg-[#1C212B]"
+                  : "bg-[#F7F8FA] ring-1 ring-inset ring-black/[0.04] dark:bg-[#1C212B] dark:ring-white/[0.05]",
               )}
               onClick={() => onToggle(card.cardId)}
             >
@@ -1041,7 +1081,7 @@ function TodayCardStrip({
                     />
                   </div>
                   <p className="mt-1 flex items-center justify-between text-[10.5px] text-[#8B95A1]">
-                    <span>한도 {money(card.monthLimit, hide)}</span>
+                    <span>한도 {compactMoney(card.monthLimit, hide)}</span>
                     <span className={cn("font-bold", toneText(tone))}>
                       {formatRatio(card.ratio)}
                     </span>
@@ -1389,9 +1429,7 @@ function CardSpendList({
 }) {
   if ((dash.cardSpend ?? []).length === 0) {
     return (
-      <p className="text-[13px] text-[#8B95A1]">
-        카드를 추가하면 한도, 실적, 혜택이 여기에 모입니다.
-      </p>
+      <p className="text-[13px] text-[#8B95A1]">아직 등록한 카드가 없어요.</p>
     );
   }
   return (
@@ -1425,14 +1463,14 @@ function CardSpendRow({ card, hide }: { card: CardSpend; hide: boolean }) {
         <>
           <div className="flex items-center justify-between text-[12px] text-[#8B95A1]">
             <span>
-              {money(card.spent, hide)} / {money(card.monthLimit, hide)}
+              {money(card.spent, hide)} / {compactMoney(card.monthLimit, hide)}
             </span>
             <span className={cn("font-bold", statusClass(card.status))}>
               {formatRatio(card.ratio)}
               {" · "}
               {card.remaining >= 0
-                ? `${money(card.remaining, hide)} 남음`
-                : `${money(Math.abs(card.remaining), hide)} 초과`}
+                ? `${compactMoney(card.remaining, hide)} 남음`
+                : `${compactMoney(Math.abs(card.remaining), hide)} 초과`}
             </span>
           </div>
           <ProgressBar value={card.spent} max={card.monthLimit} tone={limitTone} />
@@ -1451,7 +1489,7 @@ function CardSpendRow({ card, hide }: { card: CardSpend; hide: boolean }) {
             >
               {card.performanceMet
                 ? "실적 충족"
-                : `실적 ${money(card.performanceRemaining, hide)} 남음 · 하루 ${money(card.performanceDailyNeed, hide)}`}
+                : `실적 ${compactMoney(card.performanceRemaining, hide)} 남음 · 하루 ${compactMoney(card.performanceDailyNeed, hide)}`}
             </span>
             <span className="text-[#8B95A1]">{formatRatio(card.performanceRatio)}</span>
           </div>
@@ -1684,9 +1722,6 @@ function GoalsPane({
       ) : (
         <Card>
           <p className="text-[13px] font-bold">워밍업 기록 모드</p>
-          <p className="mt-1 text-[12px] leading-5 text-[#8B95A1]">
-            {monthKeyLabel(dash.budgetStartMonth)} 1일부터 주간·월간 예산과 초과 경고가 켜져요. 지금은 지출 기록만 가볍게 남겨 보세요.
-          </p>
           <p className="mt-2 text-[18px] font-extrabold">
             {money(dash.monthExpense, hide)}{" "}
             <span className="text-[11px] font-medium text-[#8B95A1]">이번 달 쓴 금액</span>
@@ -1852,7 +1887,7 @@ function GoalsPane({
             className="w-full text-left text-[13px] leading-5 text-[#8B95A1]"
             onClick={onGoSettingsCards}
           >
-            설정 탭에서 카드를 추가하면 이번 달 사용액이 여기에 모입니다.
+            아직 등록한 카드가 없어요.
           </button>
         ) : (
           <div className="space-y-2.5">
@@ -1879,7 +1914,7 @@ function GoalsPane({
                   {card.monthLimit > 0 ? (
                     <>
                       <p className="mt-0.5 text-[11.5px] text-[#8B95A1]">
-                        {money(card.spent, hide)} / {money(card.monthLimit, hide)} ·{" "}
+                        {money(card.spent, hide)} / {compactMoney(card.monthLimit, hide)} ·{" "}
                         <span className={cn("font-bold", toneText(tone))}>
                           {formatRatio(card.ratio)}
                         </span>
@@ -1898,7 +1933,7 @@ function GoalsPane({
                     >
                       {card.performanceMet
                         ? "실적 충족"
-                        : `실적 ${money(card.performanceRemaining, hide)} 남음`}
+                        : `실적 ${compactMoney(card.performanceRemaining, hide)} 남음`}
                       {" · "}
                       {formatRatio(card.performanceRatio)}
                     </p>
@@ -1911,9 +1946,6 @@ function GoalsPane({
                 카드 없음 · {money(dash.unassignedCardSpend, hide)}
               </p>
             ) : null}
-            <p className="text-[11.5px] leading-5 text-[#8B95A1]">
-              카드 추가·한도·혜택·결제일·실적 기준 편집은 설정 탭에서 해요.
-            </p>
           </div>
         )}
       </AccordionSection>
@@ -1922,10 +1954,7 @@ function GoalsPane({
         title="보상 소비"
         summary={`이번 주 ${money(dash.weekReward, hide)} · 참음 ${money(dash.weekResist, hide)}`}
       >
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-[12px] leading-5 text-[#8B95A1]">
-            살까 고민되는 소비, 잠깐 짚어 보세요.
-          </p>
+        <div className="flex items-center justify-end gap-3">
           <div className="flex shrink-0 gap-1.5">
             <Button
               type="button"
@@ -2595,15 +2624,6 @@ function TodayTab({
 
   return (
     <div className="space-y-3">
-      {!dash.budgetActive ? (
-        <div className="flex items-center gap-2 rounded-2xl bg-[#F2F4F6] px-3.5 py-2.5 dark:bg-[#1C212B]">
-          <span className="size-1.5 shrink-0 rounded-full bg-[#1F9D6A]" />
-          <p className="text-[11.5px] leading-4 font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
-            {monthKeyLabel(dash.budgetStartMonth)} 1일부터 예산·월급 배분이 적용돼요 · 지금은 워밍업 기록 모드
-          </p>
-        </div>
-      ) : null}
-
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
         {(
           [
@@ -2675,12 +2695,9 @@ function TodayTab({
                 <span>오늘 {money(dash.todayExpense, hide)}</span>
                 <span>이번 주 {money(dash.weekExpense, hide)}</span>
               </div>
-              <p className="mt-2.5 text-[12px] leading-5 text-[#8B95A1]">
-                {monthKeyLabel(dash.budgetStartMonth)} 1일부터 주간·월간 예산과 초과 경고가 켜져요. 지금은 지출만 가볍게 기록해요.
-              </p>
               <button
                 type="button"
-                className="mt-1 text-[12px] font-semibold text-[#1F9D6A]"
+                className="mt-2.5 text-[12px] font-semibold text-[#1F9D6A]"
                 onClick={onOpenMoney}
               >
                 월급 배분 미리 설정하기 →
@@ -2814,15 +2831,10 @@ function TodayTab({
               </div>
               <button
                 type="button"
-                className="mt-3 w-full rounded-2xl bg-white px-3.5 py-2.5 text-left dark:bg-[#171A21]"
+                className="mt-2.5 text-[12px] font-semibold text-[#1F9D6A]"
                 onClick={onOpenMoney}
               >
-                <p className="text-[12px] leading-5 font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
-                  월급 배분에서 생활비 예산을 정하면 이번 주 남은 생활비와 하루 권장액이 여기에 나와요.
-                </p>
-                <p className="mt-1 text-[12px] font-bold text-[#1F9D6A]">
-                  월급 배분 설정하기 →
-                </p>
+                월급 배분 설정하기 →
               </button>
             </Card>
           )}
@@ -2870,7 +2882,7 @@ function TodayTab({
                 >
                   {activeSpend.performanceMet
                     ? "실적 충족"
-                    : `실적 ${money(activeSpend.performanceRemaining, hide)} 남음 · 하루 ${money(activeSpend.performanceDailyNeed, hide)}`}
+                    : `실적 ${compactMoney(activeSpend.performanceRemaining, hide)} 남음 · 하루 ${compactMoney(activeSpend.performanceDailyNeed, hide)}`}
                 </p>
               ) : null}
               <div className="mt-2">
@@ -3126,29 +3138,25 @@ function StatsTab({
     .filter((c) => c.spent > 0)
     .sort((a, b) => b.spent - a.spent);
   const [saved, setSaved] = useState(
-    formatWonInput(String(dash.thisMonthLog?.savedAmount || dash.settings.savingsAmount || "")),
+    toManWonInput(dash.thisMonthLog?.savedAmount || dash.settings.savingsAmount || 0),
   );
   const [invested, setInvested] = useState(
-    formatWonInput(String(dash.thisMonthLog?.investAmount || dash.settings.investAmount || "")),
+    toManWonInput(dash.thisMonthLog?.investAmount || dash.settings.investAmount || 0),
   );
   const [emergency, setEmergency] = useState(
-    formatWonInput(
-      String(dash.thisMonthLog?.emergencyAmount || dash.settings.emergencyAmount || ""),
-    ),
+    toManWonInput(dash.thisMonthLog?.emergencyAmount || dash.settings.emergencyAmount || 0),
   );
   const [memo, setMemo] = useState(dash.thisMonthLog?.memo ?? "");
 
   useEffect(() => {
     setSaved(
-      formatWonInput(String(dash.thisMonthLog?.savedAmount || dash.settings.savingsAmount || "")),
+      toManWonInput(dash.thisMonthLog?.savedAmount || dash.settings.savingsAmount || 0),
     );
     setInvested(
-      formatWonInput(String(dash.thisMonthLog?.investAmount || dash.settings.investAmount || "")),
+      toManWonInput(dash.thisMonthLog?.investAmount || dash.settings.investAmount || 0),
     );
     setEmergency(
-      formatWonInput(
-        String(dash.thisMonthLog?.emergencyAmount || dash.settings.emergencyAmount || ""),
-      ),
+      toManWonInput(dash.thisMonthLog?.emergencyAmount || dash.settings.emergencyAmount || 0),
     );
     setMemo(dash.thisMonthLog?.memo ?? "");
   }, [dash.thisMonthLog, dash.settings.savingsAmount, dash.settings.investAmount, dash.settings.emergencyAmount]);
@@ -3162,14 +3170,6 @@ function StatsTab({
 
   return (
     <div className="space-y-3">
-      {!dash.budgetActive ? (
-        <div className="flex items-center gap-2 rounded-2xl bg-[#F2F4F6] px-3.5 py-2.5 dark:bg-[#1C212B]">
-          <span className="size-1.5 shrink-0 rounded-full bg-[#1F9D6A]" />
-          <p className="text-[11.5px] leading-4 font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
-            {monthKeyLabel(dash.budgetStartMonth)} 1일부터 예산·월급 배분이 적용돼요 · 지금은 워밍업 기록 모드
-          </p>
-        </div>
-      ) : null}
       <CategoryDonut slices={monthSlices} hide={hide} />
       <MonthFlow dash={dash} hide={hide} onOpenCalendar={onOpenCalendar} />
       <div className="grid grid-cols-2 gap-2">
@@ -3285,11 +3285,11 @@ function StatsTab({
           {money(dash.accumulatedInvest, hide)} · 비상금 {money(dash.accumulatedEmergency, hide)}
         </p>
         <label className="mb-2 block text-[12px] text-[#8B95A1]">저축</label>
-        <WonInput value={saved} onChange={setSaved} />
+        <ManWonInput value={saved} onChange={setSaved} />
         <label className="mt-2 mb-2 block text-[12px] text-[#8B95A1]">{dash.settings.investName}</label>
-        <WonInput value={invested} onChange={setInvested} />
+        <ManWonInput value={invested} onChange={setInvested} />
         <label className="mt-2 mb-2 block text-[12px] text-[#8B95A1]">비상금</label>
-        <WonInput value={emergency} onChange={setEmergency} />
+        <ManWonInput value={emergency} onChange={setEmergency} />
         <label className="mt-2 mb-2 block text-[12px] text-[#8B95A1]">메모</label>
         <Input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="선택" />
         <Button
@@ -3299,9 +3299,9 @@ function StatsTab({
             onAction({
               action: "save_savings_log",
               periodKey: dash.periodKey,
-              savedAmount: parseWonInput(saved) ?? 0,
-              investAmount: parseWonInput(invested) ?? 0,
-              emergencyAmount: parseWonInput(emergency) ?? 0,
+              savedAmount: parseManWonInput(saved) ?? 0,
+              investAmount: parseManWonInput(invested) ?? 0,
+              emergencyAmount: parseManWonInput(emergency) ?? 0,
               memo,
             })
           }
@@ -3349,17 +3349,7 @@ function SettingsTab({
   return (
     <div className="space-y-3">
       <Card>
-        <p className="mb-2 text-[14px] font-bold">화면</p>
-        <p className="text-[12px] leading-5 text-[#8B95A1]">
-          월급 배분·목표는 오늘·목표 화면에서 숫자를 누르고, 카드 추가·수정·삭제는 아래 ‘카드 관리’에서 바꿉니다.
-        </p>
-      </Card>
-
-      <Card>
-        <p className="mb-1 text-[14px] font-bold">예산·월급 배분 시작 월</p>
-        <p className="mb-2 text-[12px] leading-5 text-[#8B95A1]">
-          이 달 1일부터 주간·월간 예산과 초과 경고가 켜져요. 그 전 달은 워밍업 기록 모드로 지출만 가볍게 기록합니다.
-        </p>
+        <p className="mb-2 text-[14px] font-bold">예산·월급 배분 시작 월</p>
         <div className="flex items-center gap-2">
           <Input
             type="month"
@@ -3378,12 +3368,12 @@ function SettingsTab({
         <p className="mt-2 text-[11.5px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
           {dash.budgetActive
             ? `${monthKeyLabel(dash.settings.budgetStartMonth)}부터 적용 중`
-            : `${monthKeyLabel(dash.settings.budgetStartMonth)} 1일부터 적용 · 지금은 워밍업 기록 모드`}
+            : `${monthKeyLabel(dash.settings.budgetStartMonth)} 1일부터 적용`}
         </p>
       </Card>
 
       <Card>
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <p className="text-[14px] font-bold">카드 관리</p>
           <button
             type="button"
@@ -3393,9 +3383,6 @@ function SettingsTab({
             + 카드 추가
           </button>
         </div>
-        <p className="mb-2.5 text-[12px] leading-5 text-[#8B95A1]">
-          카드 추가·수정·삭제, 월 한도·실적 기준·혜택·결제일·결제 예정액을 여기서 편집해요.
-        </p>
         {cards.length === 0 ? (
           <button
             type="button"
@@ -3430,9 +3417,9 @@ function SettingsTab({
                       ) : null}
                     </span>
                     <span className="mt-1 block text-[11.5px] leading-4 text-[#8B95A1]">
-                      한도 {card.monthLimit > 0 ? money(card.monthLimit, hide) : "없음"}
+                      한도 {card.monthLimit > 0 ? compactMoney(card.monthLimit, hide) : "없음"}
                       {card.performanceTarget > 0
-                        ? ` · 실적 ${money(card.performanceTarget, hide)}`
+                        ? ` · 실적 ${compactMoney(card.performanceTarget, hide)}`
                         : ""}
                       {card.billingDay > 0 ? ` · ${card.billingDay}일 결제` : ""}
                       {spend ? ` · 이번 달 ${money(spend.spent, hide)}` : ""}
@@ -3536,8 +3523,8 @@ function CardSheet({
     if (!open) return;
     const current = (dash.cards ?? []).find((item) => item.id === cardId) ?? null;
     setName(current?.name ?? "");
-    setLimit(formatWonInput(String(current?.monthLimit || "")));
-    setPerf(formatWonInput(String(current?.performanceTarget || "")));
+    setLimit(toManWonInput(current?.monthLimit || 0));
+    setPerf(toManWonInput(current?.performanceTarget || 0));
     setBenefit(current?.benefit ?? "");
     setBillingDay(current?.billingDay ? String(current.billingDay) : "");
     setStatement(formatWonInput(String(current?.statementAmount || "")));
@@ -3573,7 +3560,7 @@ function CardSheet({
               >
                 {spend.performanceMet
                   ? "실적 충족"
-                  : `실적 ${money(spend.performanceRemaining, hide)} 남음 · ${spend.performanceDaysLeft}일 · 하루 ${money(spend.performanceDailyNeed, hide)}`}
+                  : `실적 ${compactMoney(spend.performanceRemaining, hide)} 남음 · ${spend.performanceDaysLeft}일 · 하루 ${compactMoney(spend.performanceDailyNeed, hide)}`}
               </p>
             ) : null}
             {spend.monthLimit > 0 ? (
@@ -3603,10 +3590,10 @@ function CardSheet({
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="이번 달 한도">
-            <WonInput value={limit} onChange={setLimit} />
+            <ManWonInput value={limit} onChange={setLimit} />
           </Field>
           <Field label="실적 기준">
-            <WonInput value={perf} onChange={setPerf} />
+            <ManWonInput value={perf} onChange={setPerf} />
           </Field>
         </div>
         <Field label="혜택">
@@ -3639,8 +3626,8 @@ function CardSheet({
                     action: "update_card",
                     id: card.id,
                     name,
-                    monthLimit: parseWonInput(limit) ?? 0,
-                    performanceTarget: parseWonInput(perf) ?? 0,
+                    monthLimit: parseManWonInput(limit) ?? 0,
+                    performanceTarget: parseManWonInput(perf) ?? 0,
                     benefit,
                     billingDay: Number(billingDay) || 0,
                     statementAmount: parseWonInput(statement) ?? 0,
@@ -3648,8 +3635,8 @@ function CardSheet({
                 : {
                     action: "add_card",
                     name,
-                    monthLimit: parseWonInput(limit) ?? 0,
-                    performanceTarget: parseWonInput(perf) ?? 0,
+                    monthLimit: parseManWonInput(limit) ?? 0,
+                    performanceTarget: parseManWonInput(perf) ?? 0,
                     benefit,
                     billingDay: Number(billingDay) || 0,
                     statementAmount: parseWonInput(statement) ?? 0,
@@ -3702,8 +3689,8 @@ function GoalSheet({
     if (!open) return;
     const current = (dash.savingsGoals ?? []).find((item) => item.id === goalId) ?? null;
     setName(current?.name ?? "");
-    setTarget(formatWonInput(String(current?.targetAmount || "")));
-    setSaved(formatWonInput(String(current?.savedAmount || "")));
+    setTarget(toManWonInput(current?.targetAmount || 0));
+    setSaved(toManWonInput(current?.savedAmount || 0));
     // Reset when the sheet opens for a goal, not on every dashboard refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, goalId]);
@@ -3727,10 +3714,10 @@ function GoalSheet({
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 여행 자금" />
         </Field>
         <Field label="목표 금액">
-          <WonInput value={target} onChange={setTarget} />
+          <ManWonInput value={target} onChange={setTarget} />
         </Field>
         <Field label="지금까지 모은 금액">
-          <WonInput value={saved} onChange={setSaved} />
+          <ManWonInput value={saved} onChange={setSaved} />
         </Field>
         <Button
           type="button"
@@ -3742,14 +3729,14 @@ function GoalSheet({
                     action: "update_savings_goal",
                     id: goal.id,
                     name,
-                    targetAmount: parseWonInput(target) ?? 0,
-                    savedAmount: parseWonInput(saved) ?? 0,
+                    targetAmount: parseManWonInput(target) ?? 0,
+                    savedAmount: parseManWonInput(saved) ?? 0,
                   }
                 : {
                     action: "add_savings_goal",
                     name,
-                    targetAmount: parseWonInput(target) ?? 0,
-                    savedAmount: parseWonInput(saved) ?? 0,
+                    targetAmount: parseManWonInput(target) ?? 0,
+                    savedAmount: parseManWonInput(saved) ?? 0,
                   },
             );
             onClose();
@@ -3804,17 +3791,17 @@ function MoneySheet({
 
   useEffect(() => {
     if (!open) return;
-    setSalary(formatWonInput(String(dash.settings.salaryAmount || "")));
-    setSavings(formatWonInput(String(dash.settings.savingsAmount || "")));
-    setExisting(formatWonInput(String(dash.settings.existingSavingsAmount || "")));
+    setSalary(toManWonInput(dash.settings.salaryAmount || 0));
+    setSavings(toManWonInput(dash.settings.savingsAmount || 0));
+    setExisting(toManWonInput(dash.settings.existingSavingsAmount || 0));
     setExistingNote(dash.settings.existingSavingsNote);
     setInvestName(dash.settings.investName);
-    setInvest(formatWonInput(String(dash.settings.investAmount || "")));
-    setEmergency(formatWonInput(String(dash.settings.emergencyAmount || "")));
+    setInvest(toManWonInput(dash.settings.investAmount || 0));
+    setEmergency(toManWonInput(dash.settings.emergencyAmount || 0));
     setPayday(String(dash.settings.payday));
-    setFoodMonth(formatWonInput(String(dash.settings.foodMonthLimit || "")));
+    setFoodMonth(toManWonInput(dash.settings.foodMonthLimit || 0));
     setEmergencyMonths(String(dash.settings.emergencyMonths));
-    setEmergencySaved(formatWonInput(String(dash.settings.emergencySaved || "")));
+    setEmergencySaved(toManWonInput(dash.settings.emergencySaved || 0));
     // Reset when the sheet opens, not on every dashboard refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -3849,13 +3836,13 @@ function MoneySheet({
           이번 달 월급 기록
         </Button>
         <Field label="월급">
-          <WonInput value={salary} onChange={setSalary} />
+          <ManWonInput value={salary} onChange={setSalary} />
         </Field>
         <Field label="매달 저축">
-          <WonInput value={savings} onChange={setSavings} />
+          <ManWonInput value={savings} onChange={setSavings} />
         </Field>
         <Field label="이미 빠지는 저축">
-          <WonInput value={existing} onChange={setExisting} />
+          <ManWonInput value={existing} onChange={setExisting} />
         </Field>
         <Field label="이미 빠지는 저축 이름">
           <Input value={existingNote} onChange={(e) => setExistingNote(e.target.value)} placeholder="예: 청년 적금" />
@@ -3864,16 +3851,16 @@ function MoneySheet({
           <Input value={investName} onChange={(e) => setInvestName(e.target.value)} />
         </Field>
         <Field label="매달 투자 금액">
-          <WonInput value={invest} onChange={setInvest} />
+          <ManWonInput value={invest} onChange={setInvest} />
         </Field>
         <Field label="매달 비상금">
-          <WonInput value={emergency} onChange={setEmergency} />
+          <ManWonInput value={emergency} onChange={setEmergency} />
         </Field>
         <Field label="월급날">
           <Input value={payday} onChange={(e) => setPayday(e.target.value.replace(/\D/g, "").slice(0, 2))} inputMode="numeric" />
         </Field>
         <Field label="식비 한 달 한도">
-          <WonInput value={foodMonth} onChange={setFoodMonth} placeholder="비우면 주간 식비 한도 × 4" />
+          <ManWonInput value={foodMonth} onChange={setFoodMonth} placeholder="비우면 주간 식비 한도 × 4" />
         </Field>
         <Field label="비상금 목표 개월">
           <Input
@@ -3883,24 +3870,24 @@ function MoneySheet({
           />
         </Field>
         <Field label="지금 모아 둔 비상금">
-          <WonInput value={emergencySaved} onChange={setEmergencySaved} />
+          <ManWonInput value={emergencySaved} onChange={setEmergencySaved} />
         </Field>
         <Button
           type="button"
           className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
           onClick={() => {
             onSave({
-              salaryAmount: parseWonInput(salary) ?? 0,
-              savingsAmount: parseWonInput(savings) ?? 0,
-              existingSavingsAmount: parseWonInput(existing) ?? 0,
+              salaryAmount: parseManWonInput(salary) ?? 0,
+              savingsAmount: parseManWonInput(savings) ?? 0,
+              existingSavingsAmount: parseManWonInput(existing) ?? 0,
               existingSavingsNote: existingNote,
               investName,
-              investAmount: parseWonInput(invest) ?? 0,
-              emergencyAmount: parseWonInput(emergency) ?? 0,
+              investAmount: parseManWonInput(invest) ?? 0,
+              emergencyAmount: parseManWonInput(emergency) ?? 0,
               payday: Number(payday) || 25,
-              foodMonthLimit: parseWonInput(foodMonth) ?? 0,
+              foodMonthLimit: parseManWonInput(foodMonth) ?? 0,
               emergencyMonths: Number(emergencyMonths) || 3,
-              emergencySaved: parseWonInput(emergencySaved) ?? 0,
+              emergencySaved: parseManWonInput(emergencySaved) ?? 0,
             });
             onClose();
           }}
@@ -3934,7 +3921,7 @@ function CategorySheet({
     if (!open) return;
     const current = dash.categories.find((item) => item.id === categoryId) ?? null;
     setName(current?.name ?? "");
-    setLimit(formatWonInput(String(current?.weeklyLimit || "")));
+    setLimit(toManWonInput(current?.weeklyLimit || 0));
     setBucket(current?.foodBucket ?? "");
     // Reset when the sheet opens for a category, not on every dashboard refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3953,7 +3940,7 @@ function CategorySheet({
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 간식" />
         </Field>
         <Field label="주간 한도">
-          <WonInput value={limit} onChange={setLimit} />
+          <ManWonInput value={limit} onChange={setLimit} />
         </Field>
         <div>
           <p className="mb-1.5 text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">식비 구분</p>
@@ -3985,13 +3972,13 @@ function CategorySheet({
                     action: "update_category",
                     id: category.id,
                     name,
-                    weeklyLimit: parseWonInput(limit) ?? 0,
+                    weeklyLimit: parseManWonInput(limit) ?? 0,
                     foodBucket: bucket || null,
                   }
                 : {
                     action: "add_category",
                     name,
-                    weeklyLimit: parseWonInput(limit) ?? 0,
+                    weeklyLimit: parseManWonInput(limit) ?? 0,
                     foodBucket: bucket || null,
                   },
             );
