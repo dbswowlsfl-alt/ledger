@@ -14,6 +14,25 @@ import { GoalsPane } from "./goals-pane";
 import { QuickAdd } from "./quick-add";
 import { TodayCardStrip, TodayHero, CheerPhotoStrip, PrepayPickerSheet, ResellSettleModal } from "./today-widgets";
 
+type TodayPane = "today" | "goals";
+
+const PANE_ORDER: readonly TodayPane[] = ["today", "goals"];
+const PANE_TRACK_TRANSFORM: Record<TodayPane, string> = {
+  today: "translate3d(0%, 0, 0)",
+  goals: "translate3d(-50%, 0, 0)",
+};
+const PANE_THUMB_TRANSFORM: Record<TodayPane, string> = {
+  today: "translate3d(0%, 0, 0)",
+  goals: "translate3d(100%, 0, 0)",
+};
+const PANE_SWIPE_SLOP_PX = 8;
+const PANE_SWIPE_VERTICAL_RATIO = 1.15;
+const PANE_SWIPE_DISTANCE_RATIO = 0.22;
+const PANE_SWIPE_MIN_DISTANCE_PX = 64;
+const PANE_SWIPE_FLICK_VELOCITY = 0.45; // px / ms
+const PANE_SWIPE_FLICK_MIN_DX = 24;
+const PANE_EDGE_RESISTANCE = 0.25;
+
 export function TodayTab({
   dash,
   hide,
@@ -65,17 +84,22 @@ export function TodayTab({
   onAddCategory: () => void;
   onOpenBills: () => void;
 }) {
-  const [pane, setPane] = useState<"today" | "goals">("today");
-  const [paneMotion, setPaneMotion] = useState<"from-left" | "from-right">("from-left");
+  const [pane, setPane] = useState<TodayPane>("today");
   const paneRootRef = useRef<HTMLDivElement | null>(null);
-  const paneTouchRef = useRef<{
+  const paneViewportRef = useRef<HTMLDivElement | null>(null);
+  const paneTrackRef = useRef<HTMLDivElement | null>(null);
+  const paneThumbRef = useRef<HTMLDivElement | null>(null);
+  const paneGestureRef = useRef<{
     startX: number;
     startY: number;
     startedAt: number;
-    tracking: boolean;
+    width: number;
+    index: number;
+    axis: "pending" | "horizontal" | "vertical";
   } | null>(null);
   const suppressPaneClickRef = useRef(false);
   const suppressPaneClickTimerRef = useRef<number | null>(null);
+  const paneMotionTimerRef = useRef<number | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -173,18 +197,21 @@ export function TodayTab({
       if (suppressPaneClickTimerRef.current != null) {
         window.clearTimeout(suppressPaneClickTimerRef.current);
       }
+      if (paneMotionTimerRef.current != null) {
+        window.clearTimeout(paneMotionTimerRef.current);
+      }
     };
   }, []);
 
-  function switchPane(next: "today" | "goals") {
+  function switchPane(next: TodayPane) {
     if (next === pane) return;
-    setPaneMotion(next === "goals" ? "from-right" : "from-left");
     setPane(next);
     if (next === "goals" && selectMode) exitSelect();
   }
 
   function canStartPaneSwipe(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
+    if (document.querySelector("[role='dialog']")) return false;
     if (
       target.closest(
         "input, textarea, select, [contenteditable='true'], [role='slider'], [role='dialog'], [data-no-swipe]",
@@ -215,56 +242,132 @@ export function TodayTab({
     }, 350);
   }
 
+  function paneDragPosition(index: number, dx: number, width: number): number {
+    const raw = index - dx / width;
+    if (raw < 0) return raw * PANE_EDGE_RESISTANCE;
+    if (raw > 1) return 1 + (raw - 1) * PANE_EDGE_RESISTANCE;
+    return raw;
+  }
+
+  function applyPaneDragPosition(position: number) {
+    const track = paneTrackRef.current;
+    const thumb = paneThumbRef.current;
+    if (track) {
+      track.style.transform = `translate3d(${Number((-50 * position).toFixed(3))}%, 0, 0)`;
+    }
+    if (thumb) {
+      const clamped = Math.min(1, Math.max(0, position));
+      thumb.style.transform = `translate3d(${Number((clamped * 100).toFixed(3))}%, 0, 0)`;
+    }
+  }
+
+  function clearPaneWillChangeLater() {
+    if (paneMotionTimerRef.current != null) {
+      window.clearTimeout(paneMotionTimerRef.current);
+    }
+    paneMotionTimerRef.current = window.setTimeout(() => {
+      if (paneTrackRef.current) paneTrackRef.current.style.willChange = "";
+      if (paneThumbRef.current) paneThumbRef.current.style.willChange = "";
+      paneMotionTimerRef.current = null;
+    }, 360);
+  }
+
+  function settlePane(index: number) {
+    const id = PANE_ORDER[index] ?? "today";
+    const track = paneTrackRef.current;
+    const thumb = paneThumbRef.current;
+    if (track) {
+      track.style.transition = "";
+      track.style.transform = PANE_TRACK_TRANSFORM[id];
+    }
+    if (thumb) {
+      thumb.style.transition = "";
+      thumb.style.transform = PANE_THUMB_TRANSFORM[id];
+    }
+    clearPaneWillChangeLater();
+  }
+
   function handlePaneTouchStart(e: React.TouchEvent<HTMLDivElement>) {
     if (e.touches.length !== 1 || !canStartPaneSwipe(e.target)) {
-      paneTouchRef.current = null;
+      paneGestureRef.current = null;
       return;
     }
     const touch = e.touches[0];
     if (!touch) return;
-    paneTouchRef.current = {
+    const measured = paneViewportRef.current?.clientWidth ?? 0;
+    paneGestureRef.current = {
       startX: touch.clientX,
       startY: touch.clientY,
-      startedAt: Date.now(),
-      tracking: true,
+      startedAt: performance.now(),
+      width: measured > 0 ? measured : window.innerWidth,
+      index: pane === "goals" ? 1 : 0,
+      axis: "pending",
     };
   }
 
   function handlePaneTouchMove(e: React.TouchEvent<HTMLDivElement>) {
-    const gesture = paneTouchRef.current;
-    if (!gesture?.tracking) return;
+    const gesture = paneGestureRef.current;
+    if (!gesture) return;
     const touch = e.touches[0];
     if (!touch) return;
     const dx = touch.clientX - gesture.startX;
     const dy = touch.clientY - gesture.startY;
-    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
-      gesture.tracking = false;
-      return;
+    if (gesture.axis === "pending") {
+      if (Math.abs(dx) < PANE_SWIPE_SLOP_PX && Math.abs(dy) < PANE_SWIPE_SLOP_PX) return;
+      if (Math.abs(dy) > Math.abs(dx) * PANE_SWIPE_VERTICAL_RATIO) {
+        gesture.axis = "vertical";
+        return;
+      }
+      gesture.axis = "horizontal";
+      if (paneTrackRef.current) {
+        paneTrackRef.current.style.transition = "none";
+        paneTrackRef.current.style.willChange = "transform";
+      }
+      if (paneThumbRef.current) {
+        paneThumbRef.current.style.transition = "none";
+        paneThumbRef.current.style.willChange = "transform";
+      }
     }
-    if (Date.now() - gesture.startedAt > 900) {
-      gesture.tracking = false;
-    }
+    if (gesture.axis !== "horizontal") return;
+    applyPaneDragPosition(paneDragPosition(gesture.index, dx, gesture.width));
   }
 
   function handlePaneTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
-    const gesture = paneTouchRef.current;
-    paneTouchRef.current = null;
-    if (!gesture?.tracking) return;
+    const gesture = paneGestureRef.current;
+    paneGestureRef.current = null;
+    if (!gesture || gesture.axis !== "horizontal") return;
+    suppressNextPaneClick();
     const touch = e.changedTouches[0];
-    if (!touch) return;
-    const dx = touch.clientX - gesture.startX;
-    const dy = touch.clientY - gesture.startY;
-    const elapsed = Date.now() - gesture.startedAt;
-    if (elapsed > 800 || Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.4) {
+    const fromIndex = gesture.index;
+    if (!touch) {
+      settlePane(fromIndex);
       return;
     }
-    if (dx < 0 && pane === "today") {
-      suppressNextPaneClick();
-      switchPane("goals");
-    } else if (dx > 0 && pane === "goals") {
-      suppressNextPaneClick();
-      switchPane("today");
+    const dx = touch.clientX - gesture.startX;
+    const elapsed = Math.max(performance.now() - gesture.startedAt, 1);
+    const vx = dx / elapsed;
+    const distanceThreshold = Math.max(
+      PANE_SWIPE_MIN_DISTANCE_PX,
+      gesture.width * PANE_SWIPE_DISTANCE_RATIO,
+    );
+    const shouldSwitch =
+      Math.abs(dx) > distanceThreshold ||
+      (Math.abs(vx) > PANE_SWIPE_FLICK_VELOCITY && Math.abs(dx) > PANE_SWIPE_FLICK_MIN_DX);
+    let targetIndex = fromIndex;
+    if (shouldSwitch) {
+      targetIndex = Math.min(1, Math.max(0, fromIndex + (dx < 0 ? 1 : -1)));
     }
+    settlePane(targetIndex);
+    if (targetIndex !== fromIndex) {
+      switchPane(PANE_ORDER[targetIndex] ?? "today");
+    }
+  }
+
+  function handlePaneTouchCancel() {
+    const gesture = paneGestureRef.current;
+    paneGestureRef.current = null;
+    if (!gesture || gesture.axis !== "horizontal") return;
+    settlePane(gesture.index);
   }
 
   function handlePaneClickCapture(e: React.MouseEvent<HTMLDivElement>) {
@@ -285,12 +388,20 @@ export function TodayTab({
       onTouchStart={handlePaneTouchStart}
       onTouchMove={handlePaneTouchMove}
       onTouchEnd={handlePaneTouchEnd}
-      onTouchCancel={() => {
-        paneTouchRef.current = null;
-      }}
+      onTouchCancel={handlePaneTouchCancel}
       onClickCapture={handlePaneClickCapture}
     >
-      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
+      <div
+        role="tablist"
+        aria-label="오늘과 목표"
+        className="relative grid grid-cols-2 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]"
+      >
+        <div
+          ref={paneThumbRef}
+          aria-hidden="true"
+          className="ledger-pane-thumb pointer-events-none absolute inset-y-1 left-1 w-[calc(50%_-_4px)] rounded-xl bg-white shadow-sm dark:bg-[#171A21]"
+          style={{ transform: PANE_THUMB_TRANSFORM[pane] }}
+        />
         {(
           [
             { id: "today", label: "오늘" },
@@ -300,11 +411,15 @@ export function TodayTab({
           <button
             key={item.id}
             type="button"
+            role="tab"
+            id={`ledger-pane-tab-${item.id}`}
+            aria-selected={pane === item.id}
+            aria-controls={`ledger-pane-${item.id}`}
             onClick={() => switchPane(item.id)}
             className={cn(
-              "rounded-xl py-2 text-[13px] font-medium",
+              "relative z-10 rounded-xl py-2 text-[13px] font-medium transition-colors duration-200",
               pane === item.id
-                ? "bg-white text-[#191F28] shadow-sm dark:bg-[#171A21] dark:text-[#F2F4F6]"
+                ? "text-[#191F28] dark:text-[#F2F4F6]"
                 : "text-[#8B95A1]",
             )}
           >
@@ -313,40 +428,21 @@ export function TodayTab({
         ))}
       </div>
 
-      <div
-        key={pane}
-        className={cn(
-          "space-y-3",
-          paneMotion === "from-right" ? "ledger-pane-from-right" : "ledger-pane-from-left",
-        )}
-      >
-      {pane === "goals" ? (
-        <>
-          <GoalsPane
-            dash={dash}
-            hide={hide}
-            goals={goals}
-            emergencyRatio={emergencyRatio}
-            onAction={onAction}
-            onPink={onPink}
-            onOpenGoal={onOpenGoal}
-            onAddGoal={onAddGoal}
-            onOpenMoney={onOpenMoney}
-            onOpenCategory={onOpenCategory}
-            onAddCategory={onAddCategory}
-            onOpenBills={onOpenBills}
-            onAddSalary={onAddSalary}
-            onAddSide={onAddSide}
-            onOpenCardSettings={onOpenCardSettings}
-            onGoSettingsCards={onGoSettingsCards}
-            onOpenSettings={onOpenSettings}
-            onBuy={onBuy}
-            onResist={onResist}
-            onToast={onToast}
-          />
-        </>
-      ) : (
-        <>
+      <div ref={paneViewportRef} className="overflow-x-hidden">
+        <div
+          ref={paneTrackRef}
+          className="ledger-pane-track flex w-[200%] items-start"
+          style={{ transform: PANE_TRACK_TRANSFORM[pane] }}
+        >
+          <div
+            id="ledger-pane-today"
+            role="tabpanel"
+            aria-labelledby="ledger-pane-tab-today"
+            aria-hidden={pane !== "today"}
+            inert={pane !== "today"}
+            className="w-1/2 min-w-0 shrink-0"
+          >
+            <div className="space-y-3">
           <CheerPhotoStrip dash={dash} hide={hide} onOpenSettings={onOpenSettings} />
 
           <TodayHero dash={dash} hide={hide} onOpenMoney={onOpenMoney} />
@@ -610,8 +706,41 @@ export function TodayTab({
               오늘 소비 마감하기
             </button>
           )}
-        </>
-      )}
+            </div>
+          </div>
+
+          <div
+            id="ledger-pane-goals"
+            role="tabpanel"
+            aria-labelledby="ledger-pane-tab-goals"
+            aria-hidden={pane !== "goals"}
+            inert={pane !== "goals"}
+            className="w-1/2 min-w-0 shrink-0"
+          >
+            <GoalsPane
+              dash={dash}
+              hide={hide}
+              goals={goals}
+              emergencyRatio={emergencyRatio}
+              onAction={onAction}
+              onPink={onPink}
+              onOpenGoal={onOpenGoal}
+              onAddGoal={onAddGoal}
+              onOpenMoney={onOpenMoney}
+              onOpenCategory={onOpenCategory}
+              onAddCategory={onAddCategory}
+              onOpenBills={onOpenBills}
+              onAddSalary={onAddSalary}
+              onAddSide={onAddSide}
+              onOpenCardSettings={onOpenCardSettings}
+              onGoSettingsCards={onGoSettingsCards}
+              onOpenSettings={onOpenSettings}
+              onBuy={onBuy}
+              onResist={onResist}
+              onToast={onToast}
+            />
+          </div>
+        </div>
       </div>
 
       {selectMode ? (

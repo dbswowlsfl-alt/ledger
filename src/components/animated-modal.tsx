@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
 type AnimatedModalProps = {
@@ -25,6 +26,14 @@ export function AnimatedModal({
 }: AnimatedModalProps) {
   const [rendered, setRendered] = useState(open);
   const [visible, setVisible] = useState(false);
+  // 모달을 앱 프레임(또는 fixed 는 viewport)에 포털로 붙인다. 스와이프 트랙처럼
+  // transform 이 걸린 조상 안에서는 absolute/fixed 의 기준이 바뀌기 때문이다.
+  const portalTarget =
+    typeof document === "undefined"
+      ? null
+      : fixed
+        ? document.body
+        : (document.querySelector<HTMLElement>("[data-app-frame]") ?? document.body);
 
   useEffect(() => {
     if (open) {
@@ -49,7 +58,7 @@ export function AnimatedModal({
 
   if (!rendered) return null;
 
-  return (
+  const modal = (
     <div
       className={cn(
         "inset-0 z-50 flex items-center justify-center p-4 transition-all duration-200 ease-out",
@@ -82,4 +91,6 @@ export function AnimatedModal({
       </div>
     </div>
   );
+
+  return portalTarget ? createPortal(modal, portalTarget) : modal;
 }

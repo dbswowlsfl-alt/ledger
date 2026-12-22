@@ -279,6 +279,7 @@ export function LedgerApp() {
                   : "h-[min(760px,94vh)] max-w-[400px] rounded-[28px] shadow-[0_8px_28px_rgba(25,31,40,0.08)] ring-1 ring-black/[0.03]",
             )}
             aria-label="COTD"
+            data-app-frame
           >
             <header className="app-drag shrink-0 px-5 pt-5 pb-3">
               <div className="flex items-start justify-between gap-3">
