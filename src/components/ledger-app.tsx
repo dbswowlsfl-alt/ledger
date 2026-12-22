@@ -546,7 +546,7 @@ export function LedgerApp() {
               </div>
             ) : null}
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-16">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[4.75rem]">
               {!dash ? (
                 <p className="py-10 text-center text-[13px] text-[#8B95A1]">불러오는 중</p>
               ) : tab === "today" ? (
@@ -673,7 +673,7 @@ export function LedgerApp() {
             ) : null}
 
             {toast ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-[84px] z-40 flex justify-center px-5">
+              <div className="pointer-events-none absolute inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom))] z-40 flex justify-center px-5">
                 <div
                   role="status"
                   aria-live="polite"
@@ -693,7 +693,7 @@ export function LedgerApp() {
               </div>
             ) : null}
 
-            <nav className="shrink-0 border-t border-[#E5E8EB]/80 bg-white/90 px-3 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] dark:border-[#2A303C] dark:bg-[#171A21]/90">
+            <nav className="shrink-0 border-t border-[#E5E8EB]/80 bg-white/90 px-3 pt-1.5 pb-[calc(max(0.6rem,env(safe-area-inset-bottom))+0.75rem)] dark:border-[#2A303C] dark:bg-[#171A21]/90">
               <div className="grid grid-cols-4">
                 {(
                   [
