@@ -198,6 +198,12 @@ export function clampMonthStartDay(day: number): number {
   return Math.min(28, Math.max(1, Math.floor(day)));
 }
 
+/** 월급날(1~31일). 말일(29~31일)도 고를 수 있고, 짧은 달은 paydayForMonth가 그 달 말일로 보정한다. */
+export function clampPaydayDay(day: number): number {
+  if (!Number.isFinite(day)) return 10;
+  return Math.min(31, Math.max(1, Math.floor(day)));
+}
+
 /** Inclusive KST date range for the budget month that contains dateKey. */
 export function budgetMonthRange(
   dateKey: string,
@@ -269,7 +275,9 @@ export function paydayForMonth(
   monthIndex: number,
   paydayDay: number,
 ): PaydayInfo {
-  const day = clampMonthStartDay(paydayDay);
+  const requested = clampPaydayDay(paydayDay);
+  // 31일처럼 그 달에 없는 날짜는 그 달 마지막 날로 본다.
+  const day = Math.min(requested, daysInMonth(year, monthIndex));
   const month = String(monthIndex + 1).padStart(2, "0");
   const nominalDate = `${year}-${month}-${String(day).padStart(2, "0")}`;
   let actualDate = nominalDate;

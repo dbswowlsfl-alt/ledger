@@ -4,6 +4,9 @@ export type FoodBucket = "meal" | "drink";
 export type SubCycle = "monthly" | "yearly";
 export type LimitStatus = "none" | "ok" | "warn" | "over";
 export type SpendLevel = "unset" | "easy" | "ok" | "tight" | "hard";
+export type CheerQuoteTone = "zero" | "light" | "moderate" | "high";
+/** 구간별 사용자 응원 문구. 키가 없거나 빈 배열이면 기본 문구 풀을 쓴다. */
+export type CheerQuotes = Partial<Record<CheerQuoteTone, string[]>>;
 
 export type Category = {
   id: string;
@@ -331,6 +334,7 @@ export type UserSettings = {
   sideSplitDebt: number;
   sideSplitJar1: number;
   sideSplitJar2: number;
+  cheerQuotes: CheerQuotes;
 };
 
 export type CategorySpend = {

@@ -56,10 +56,15 @@ import {
 import { parseCardSmsForLedger } from "@/lib/card-sms";
 import { fileToCheerPhotoDataUrl } from "@/lib/photo";
 import {
+  CHEER_QUOTE_MAX_LENGTH,
+  CHEER_QUOTES_MAX_PER_TONE,
+  DEFAULT_CHEER_QUOTES,
   MAX_CHEER_PHOTO_DATA_URL_LENGTH,
   MAX_CHEER_PHOTOS,
+  RECAP_TONES,
   cheerForSpend,
   summarizeDay,
+  type RecapTone,
 } from "@/lib/recap";
 import {
   isLedgerDesktop,
@@ -88,6 +93,7 @@ import {
   type CardSpend,
   type Category,
   type CategorySpend,
+  type CheerQuotes,
   type Dashboard,
   type DebtSummary,
   type FoodBucket,
@@ -121,6 +127,7 @@ import {
   formatClockKst,
   formatKoreanDate,
   formatKoreanDateShort,
+  isDateKey,
   monthKeyLabel,
   paydayForMonth,
   todayKeyKst,
@@ -255,6 +262,60 @@ function paydayHint(
   return `${nominal} (주말·공휴일 보정 → ${dayNum}일 ${weekday})`;
 }
 
+const CHEER_TONE_META: Record<RecapTone, { label: string; range: string }> = {
+  zero: { label: "무지출", range: "0원" },
+  light: { label: "소액", range: "1~9,999원" },
+  moderate: { label: "적당", range: "10,000~49,999원" },
+  high: { label: "과소비", range: "50,000원 이상" },
+};
+
+/** 구간별 편집 초안: 직접 저장한 문구가 있으면 그것, 없으면 기본 문구 풀. */
+function cheerQuoteDraftsFrom(
+  custom: CheerQuotes | null | undefined,
+): Record<RecapTone, string[]> {
+  const out = {} as Record<RecapTone, string[]>;
+  for (const tone of RECAP_TONES) {
+    const list = custom?.[tone];
+    out[tone] =
+      Array.isArray(list) && list.length > 0
+        ? [...list]
+        : [...DEFAULT_CHEER_QUOTES[tone]];
+  }
+  return out;
+}
+
+function cleanCheerQuoteDraft(line: string): string {
+  return line.replace(/\s+/g, " ").trim().slice(0, CHEER_QUOTE_MAX_LENGTH);
+}
+
+function cheerQuoteLinesDifferFromDefault(
+  tone: RecapTone,
+  lines: string[],
+): boolean {
+  const def = DEFAULT_CHEER_QUOTES[tone];
+  if (lines.length !== def.length) return true;
+  return lines.some((line, index) => line !== def[index]);
+}
+
+/** 편집 초안을 저장용 cheerQuotes 로: 빈 줄·중복은 제거하고, 기본값과 같으면 저장하지 않는다(기본 풀 사용). */
+function cheerQuotesFromDrafts(
+  drafts: Record<RecapTone, string[]>,
+): CheerQuotes {
+  const out: CheerQuotes = {};
+  for (const tone of RECAP_TONES) {
+    const lines: string[] = [];
+    for (const raw of drafts[tone]) {
+      const line = cleanCheerQuoteDraft(raw);
+      if (line && !lines.includes(line)) lines.push(line);
+      if (lines.length >= CHEER_QUOTES_MAX_PER_TONE) break;
+    }
+    if (lines.length > 0 && cheerQuoteLinesDifferFromDefault(tone, lines)) {
+      out[tone] = lines;
+    }
+  }
+  return out;
+}
+
 /** 카드 결제일과 오늘 날짜로 다음 결제일이 속한 달(YYYY-MM)을 구한다. */
 function nextBillingMonthKey(today: string, billingDay: number): string {
   if (billingDay <= 0) return today.slice(0, 7);
@@ -308,10 +369,13 @@ async function postLedger(
   body: Record<string, unknown>,
   date: string,
 ): Promise<PostResult> {
+  const txDate =
+    typeof body.date === "string" && isDateKey(body.date) ? body.date : date;
   const res = await fetch("/api/ledger", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...body, date }),
+    // body.date 는 기록 자체의 날짜(모달에서 고른 날짜 포함), viewDate 는 돌려받을 대시보드 날짜.
+    body: JSON.stringify({ ...body, date: txDate, viewDate: date }),
   });
   const data = (await res.json()) as PostResult & { error?: string };
   if (!res.ok) throw new Error(data.error ?? "저장하지 못했습니다.");
@@ -326,6 +390,8 @@ export function LedgerApp() {
   const [tab, setTab] = useState<Tab>("today");
   const [viewDate, setViewDate] = useState<string | null>(null);
   const [dash, setDash] = useState<Dashboard | null>(null);
+  // 화면에 보이는 마지막 "진짜 오늘". 앱을 켜 둔 채 자정이 지나면 viewDate를 새 날로 넘긴다.
+  const realTodayRef = useRef<string | null>(null);
   const [error, setError] = useState<{ key: number; message: string } | null>(null);
   const errorSeq = useRef(0);
   const [busy, setBusy] = useState(false);
@@ -389,6 +455,7 @@ export function LedgerApp() {
 
   useEffect(() => {
     const today = todayKeyKst();
+    realTodayRef.current = today;
     setViewDate(today);
     setFramed(detectFramed());
     setStandalone(detectStandalone());
@@ -430,6 +497,26 @@ export function LedgerApp() {
       cancelled = true;
     };
   }, [viewDate, authed, showError]);
+
+  // 밤새 앱을 켜 둔 경우: 날이 바뀌었는데 "오늘"을 보고 있으면 새 날짜로 넘긴다.
+  // (일부러 다른 날을 보고 있을 때는 건드리지 않는다.)
+  useEffect(() => {
+    const syncToday = () => {
+      const next = todayKeyKst();
+      const prev = realTodayRef.current;
+      realTodayRef.current = next;
+      if (prev === null || next === prev) return;
+      setViewDate((current) => (current === prev ? next : current));
+    };
+    window.addEventListener("focus", syncToday);
+    document.addEventListener("visibilitychange", syncToday);
+    const timer = window.setInterval(syncToday, 60_000);
+    return () => {
+      window.removeEventListener("focus", syncToday);
+      document.removeEventListener("visibilitychange", syncToday);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   async function run(action: () => Promise<PostResult>): Promise<PostResult | null> {
     if (!viewDate || busy) return null;
@@ -741,6 +828,13 @@ export function LedgerApp() {
                   onDelete={(id) =>
                     void run(() => postLedger({ action: "delete_tx", id }, viewDate))
                   }
+                  onSavePayday={(day) => {
+                    void run(() =>
+                      postLedger({ action: "update_settings", payday: day }, viewDate),
+                    ).then((next) => {
+                      if (next) showToast(`월급날을 매달 ${day}일로 바꿨어요`);
+                    });
+                  }}
                 />
               ) : tab === "stats" ? (
                 <StatsTab
@@ -764,13 +858,12 @@ export function LedgerApp() {
                   onOpenCard={(id) => setCardSheet(id)}
                   onAddCard={() => setCardSheet("new")}
                   onOpenBills={() => setBillsOpen(true)}
-                  onAddPhoto={async (dataUrl) => {
-                    const next = await run(() =>
+                  onToast={showToast}
+                  onAddPhoto={async (dataUrl) =>
+                    await run(() =>
                       postLedger({ action: "add_cheer_photo", dataUrl }, viewDate),
-                    );
-                    if (next) showToast("응원 사진을 추가했어요");
-                    return next;
-                  }}
+                    )
+                  }
                   onDeletePhoto={async (id) => {
                     const next = await run(() =>
                       postLedger({ action: "delete_cheer_photo", id }, viewDate),
@@ -889,8 +982,15 @@ export function LedgerApp() {
                       onClick={() => {
                         clearError();
                         setTab(item.id);
-                        if (item.id === "stats" || item.id === "settings") {
-                          setViewDate(todayKeyKst());
+                        // "오늘" 탭은 항상 진짜 오늘로.
+                        if (
+                          item.id === "today" ||
+                          item.id === "stats" ||
+                          item.id === "settings"
+                        ) {
+                          const today = todayKeyKst();
+                          realTodayRef.current = today;
+                          setViewDate(today);
                         }
                       }}
                       className={cn(
@@ -4329,7 +4429,9 @@ function StepQuickEntryModal({
     <AnimatedModal open onClose={onClose} ariaLabel={title}>
       <ModalShell
         title={title}
-        subtitle={`${step}/${totalSteps} · ${stepSubtitle}`}
+        subtitle={`${step}/${totalSteps} · ${stepSubtitle}${
+          date !== todayKeyKst() ? ` · ${formatKoreanDateShort(date)} 기록` : ""
+        }`}
         onClose={onClose}
         footer={footer}
       >
@@ -5360,11 +5462,32 @@ function CheerPhotoStrip({
 }) {
   const photos = dash.cheerPhotos ?? [];
   const [index, setIndex] = useState(0);
+  // 임의의 시작 시드(컴포넌트는 대시보드를 받은 뒤에만 그려져 서버/하이드레이션 불일치 없음)
+  const [quoteSeed] = useState(() => Math.floor(Math.random() * 100_000));
+  const [quoteTick, setQuoteTick] = useState(0);
   const photo = photos.length > 0 ? (photos[index % photos.length] ?? null) : null;
+  const quotesKey = JSON.stringify(dash.settings.cheerQuotes ?? {});
+  const cheer = useMemo(
+    () =>
+      cheerForSpend(dash.todayExpense, {
+        quotes: dash.settings.cheerQuotes,
+        seed: quoteSeed + quoteTick,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dash.todayExpense, quotesKey, quoteSeed, quoteTick],
+  );
+  const hasAnyExpense = dash.todayItems.some((item) => item.type === "expense");
+  const zeroDay = cheer.zeroDay && !hasAnyExpense;
   const statusLine =
-    dash.todayExpense === 0
+    dash.todayExpense === 0 && !hasAnyExpense
       ? "오늘은 아직 0원! 완벽한 무지출 페이스"
-      : `오늘 ${money(dash.todayExpense, hide)} 썼어`;
+      : hasAnyExpense && dash.todayExpense === 0
+        ? "오늘 기록은 통계 제외 지출만 있어요"
+        : `오늘 ${money(dash.todayExpense, hide)} 썼어`;
+  function shufflePhotoAndQuote() {
+    if (photos.length > 1) setIndex((i) => (i + 1) % photos.length);
+    setQuoteTick((t) => t + 1);
+  }
   return (
     <Card className="px-3.5 py-3">
       <div className="flex items-center gap-3">
@@ -5391,10 +5514,10 @@ function CheerPhotoStrip({
           {photos.length > 1 ? (
             <button
               type="button"
-              aria-label="응원 사진 바꾸기"
-              title="다른 사진"
+              aria-label="응원 사진과 문구 바꾸기"
+              title="다른 사진·문구"
               className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-white text-[#6B7684] shadow-[0_2px_8px_rgba(17,20,24,0.14)] ring-1 ring-black/[0.06] dark:bg-[#1C212B] dark:text-[#B8C2CE]"
-              onClick={() => setIndex((i) => (i + 1) % photos.length)}
+              onClick={shufflePhotoAndQuote}
             >
               <Shuffle className="size-3" />
             </button>
@@ -5405,6 +5528,21 @@ function CheerPhotoStrip({
             원필이가 오늘도 응원해!
           </p>
           <p className="mt-1 text-[12px] leading-4 font-normal text-[#6B7684]">{statusLine}</p>
+          <div className="mt-1 flex items-start gap-1">
+            <p className="min-w-0 flex-1 text-[11.5px] leading-4 font-medium text-[#E91E8C] dark:text-[#FF8BC4]">
+              {zeroDay ? "✨ " : ""}
+              {cheer.message}
+            </p>
+            <button
+              type="button"
+              aria-label="응원 문구 바꾸기"
+              title="다른 응원 문구"
+              className="grid size-5 shrink-0 place-items-center rounded-full text-[#B0B8C1] transition-colors hover:bg-[#F2F4F6] hover:text-[#E91E8C] dark:hover:bg-[#1C212B]"
+              onClick={() => setQuoteTick((t) => t + 1)}
+            >
+              <RefreshCw className="size-3" />
+            </button>
+          </div>
           {!photo ? (
             <button
               type="button"
@@ -6342,6 +6480,7 @@ function CalendarTab({
   onPick,
   onEdit,
   onDelete,
+  onSavePayday,
 }: {
   dash: Dashboard;
   hide: boolean;
@@ -6349,8 +6488,10 @@ function CalendarTab({
   onPick: (date: string) => void;
   onEdit: (item: Transaction) => void;
   onDelete: (id: string) => void;
+  onSavePayday: (day: number) => void;
 }) {
   const [y, m] = viewDate.split("-").map(Number);
+  const [paydayEditOpen, setPaydayEditOpen] = useState(false);
   const cells = calendarGrid(y!, m! - 1);
   const monthPay = paydayForMonth(y!, m! - 1, dash.settings.payday);
   const byDate = useMemo(() => {
@@ -6478,11 +6619,19 @@ function CalendarTab({
           <span className="size-1.5 rounded-full bg-[#7A5EA7]" /> 빚 상환일
         </span>
       </div>
-      {monthPay.adjusted ? (
-        <p className="text-[11px] font-medium text-[#1F9D6A]">
-          월급날 {paydayHint(dash.settings, monthPay.actualDate, true)}
-        </p>
-      ) : null}
+      <button
+        type="button"
+        onClick={() => setPaydayEditOpen(true)}
+        className="flex w-full items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-left ring-1 ring-black/[0.04] dark:bg-[#171A21] dark:ring-white/[0.06]"
+      >
+        <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-[#191F28] dark:text-[#F2F4F6]">
+          <span className="size-1.5 shrink-0 rounded-full bg-[#2DB87E]" />
+          <span className="truncate">
+            월급날 {paydayHint(dash.settings, monthPay.actualDate, monthPay.adjusted)}
+          </span>
+        </span>
+        <span className="shrink-0 text-[11.5px] font-medium text-[#1F9D6A]">변경</span>
+      </button>
       <Card>
         <p className="mb-2 text-[14px] font-semibold">{formatKoreanDate(viewDate)}</p>
         {byDate.get(viewDate)?.payday ? (
@@ -6548,7 +6697,81 @@ function CalendarTab({
           emptyHint="다른 날짜를 눌러 보거나 새 기록을 추가해 보세요."
         />
       </Card>
+      {paydayEditOpen ? (
+        <PaydayEditModal
+          dash={dash}
+          onClose={() => setPaydayEditOpen(false)}
+          onSave={(day) => {
+            onSavePayday(day);
+            setPaydayEditOpen(false);
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function PaydayEditModal({
+  dash,
+  onClose,
+  onSave,
+}: {
+  dash: Dashboard;
+  onClose: () => void;
+  onSave: (day: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(dash.settings.payday));
+  const parsed = Number(draft);
+  const valid = Number.isInteger(parsed) && parsed >= 1 && parsed <= 31;
+  const [py, pm] = dash.today.split("-").map(Number);
+  const preview = paydayForMonth(
+    py!,
+    pm! - 1,
+    valid ? parsed : dash.settings.payday,
+  );
+  const previewDay = valid ? parsed : dash.settings.payday;
+  return (
+    <AnimatedModal open onClose={onClose} ariaLabel="월급날 변경">
+      <ModalShell
+        title="월급날"
+        subtitle="매달 며칠에 월급이 들어오나요?"
+        onClose={onClose}
+        footer={
+          <Button
+            type="button"
+            disabled={!valid}
+            className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D] disabled:opacity-50"
+            onClick={() => {
+              if (valid) onSave(parsed);
+            }}
+          >
+            저장
+          </Button>
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <Input
+              value={draft}
+              inputMode="numeric"
+              maxLength={2}
+              aria-label="월급날 (1~31일)"
+              onChange={(e) => setDraft(e.target.value.replace(/\D/g, "").slice(0, 2))}
+              className="h-11 w-20 min-w-0 text-center text-[16px] font-semibold tabular-nums"
+            />
+            <span className="text-[13px] font-medium text-[#6B7684] dark:text-[#C5CDD6]">일</span>
+          </div>
+          <p className="text-[12px] font-medium text-[#1F9D6A]">
+            {paydayHint({ payday: previewDay }, preview.actualDate, preview.adjusted)}
+          </p>
+          <p className="text-[11.5px] leading-4 text-[#8B95A1]">
+            주말·공휴일이면 직전 평일에 들어와요. 1~31일까지 고를 수 있고, 짧은 달은 그 달
+            말일로 맞춰져요.
+            <br />이번 달 입금일 → {formatKoreanDate(preview.actualDate)}
+          </p>
+        </div>
+      </ModalShell>
+    </AnimatedModal>
   );
 }
 
@@ -7033,6 +7256,7 @@ function SettingsTab({
   onDeletePhoto,
   onPhotoError,
   onSaveMilestoneLabels,
+  onToast,
   onLogout,
 }: {
   dash: Dashboard;
@@ -7047,14 +7271,21 @@ function SettingsTab({
   onDeletePhoto: (id: string) => Promise<PostResult | null>;
   onPhotoError: (message: string) => void;
   onSaveMilestoneLabels: (labels: Record<string, string>) => void;
+  onToast: (message: string) => void;
   onLogout: () => void;
 }) {
   const [minimizeToTray, setMinimizeToTray] = useState(isMinimizeToTrayEnabled);
   const [uploading, setUploading] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState<{ done: number; total: number } | null>(null);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cards = dash.cards ?? [];
   const photos = dash.cheerPhotos ?? [];
+  const [paydayDraft, setPaydayDraft] = useState(String(dash.settings.payday));
+  const [quoteEditorOpen, setQuoteEditorOpen] = useState(false);
+  const [quoteDrafts, setQuoteDrafts] = useState<Record<RecapTone, string[]>>(() =>
+    cheerQuoteDraftsFrom(dash.settings.cheerQuotes),
+  );
   const [milestoneLabels, setMilestoneLabels] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const item of mergeMilestones(dash.settings.milestoneLabels)) {
@@ -7063,6 +7294,8 @@ function SettingsTab({
     return init;
   });
   const milestoneLabelsKey = JSON.stringify(dash.settings.milestoneLabels);
+
+  const quoteDraftsKey = JSON.stringify(dash.settings.cheerQuotes ?? {});
 
   useEffect(() => {
     const init: Record<string, string> = {};
@@ -7073,25 +7306,120 @@ function SettingsTab({
     setMilestoneLabels(init);
   }, [milestoneLabelsKey]);
 
-  async function handlePhotoFile(file: File | undefined) {
-    if (!file || uploading) return;
-    if (photos.length >= MAX_CHEER_PHOTOS) {
-      onPhotoError("응원 사진은 10장까지 보관할 수 있습니다.");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPaydayDraft(String(dash.settings.payday));
+  }, [dash.settings.payday]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setQuoteDrafts(cheerQuoteDraftsFrom(JSON.parse(quoteDraftsKey) as CheerQuotes));
+  }, [quoteDraftsKey]);
+
+  const paydayValue = Number(paydayDraft);
+  const paydayValid =
+    Number.isInteger(paydayValue) && paydayValue >= 1 && paydayValue <= 31;
+  const [paydayYear, paydayMonth] = dash.today.split("-").map(Number);
+  const paydayPreview = paydayForMonth(
+    paydayYear!,
+    paydayMonth! - 1,
+    paydayValid ? paydayValue : dash.settings.payday,
+  );
+  const customQuoteTones = RECAP_TONES.filter(
+    (tone) => (dash.settings.cheerQuotes?.[tone]?.length ?? 0) > 0,
+  ).length;
+
+  function updateQuoteLine(tone: RecapTone, index: number, value: string) {
+    setQuoteDrafts((prev) => ({
+      ...prev,
+      [tone]: prev[tone].map((line, i) =>
+        i === index ? value.slice(0, CHEER_QUOTE_MAX_LENGTH) : line,
+      ),
+    }));
+  }
+
+  function removeQuoteLine(tone: RecapTone, index: number) {
+    setQuoteDrafts((prev) => ({
+      ...prev,
+      [tone]: prev[tone].filter((_, i) => i !== index),
+    }));
+  }
+
+  function addQuoteLine(tone: RecapTone) {
+    setQuoteDrafts((prev) => {
+      if (prev[tone].length >= CHEER_QUOTES_MAX_PER_TONE) return prev;
+      return { ...prev, [tone]: [...prev[tone], ""] };
+    });
+  }
+
+  function saveCheerQuotes() {
+    onSave({ cheerQuotes: cheerQuotesFromDrafts(quoteDrafts) });
+    onToast("응원 문구를 저장했어요");
+  }
+
+  function resetCheerTone(tone: RecapTone) {
+    setQuoteDrafts((prev) => ({ ...prev, [tone]: [...DEFAULT_CHEER_QUOTES[tone]] }));
+    const saved = dash.settings.cheerQuotes ?? {};
+    if (saved[tone] && saved[tone]!.length > 0) {
+      const next: CheerQuotes = { ...saved };
+      delete next[tone];
+      onSave({ cheerQuotes: next });
+    }
+    onToast(`${CHEER_TONE_META[tone].label} 문구를 기본값으로 되돌렸어요`);
+  }
+
+  function resetAllCheerTones() {
+    setQuoteDrafts(cheerQuoteDraftsFrom({}));
+    onSave({ cheerQuotes: {} });
+    onToast("응원 문구를 모두 기본값으로 되돌렸어요");
+  }
+
+  async function handlePhotoFiles(fileList: FileList | null) {
+    const files = Array.from(fileList ?? []);
+    if (files.length === 0 || uploading) return;
+    const remaining = Math.max(0, MAX_CHEER_PHOTOS - photos.length);
+    if (remaining === 0) {
+      onPhotoError(`응원 사진은 ${MAX_CHEER_PHOTOS}장까지 보관할 수 있습니다.`);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
+    const targets = files.slice(0, remaining);
+    const skipped = files.length - targets.length;
     setUploading(true);
+    setPhotoProgress({ done: 1, total: targets.length });
+    let added = 0;
+    let failed = 0;
     try {
-      const dataUrl = await fileToCheerPhotoDataUrl(file);
-      if (dataUrl.length > MAX_CHEER_PHOTO_DATA_URL_LENGTH) {
-        throw new Error("사진 용량이 너무 큽니다.");
+      for (let i = 0; i < targets.length; i += 1) {
+        setPhotoProgress({ done: i + 1, total: targets.length });
+        try {
+          const dataUrl = await fileToCheerPhotoDataUrl(targets[i]!);
+          if (dataUrl.length > MAX_CHEER_PHOTO_DATA_URL_LENGTH) {
+            throw new Error("사진 용량이 너무 큽니다.");
+          }
+          const next = await onAddPhoto(dataUrl);
+          if (next) added += 1;
+          else failed += 1;
+        } catch {
+          failed += 1;
+        }
       }
-      await onAddPhoto(dataUrl);
-    } catch (err) {
-      onPhotoError(err instanceof Error ? err.message : "사진을 추가하지 못했습니다.");
     } finally {
       setUploading(false);
+      setPhotoProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+    if (added > 0 && failed === 0 && skipped === 0) {
+      onToast(
+        added > 1 ? `응원 사진 ${added}장을 추가했어요` : "응원 사진을 추가했어요",
+      );
+      return;
+    }
+    const parts: string[] = [];
+    if (added > 0) parts.push(`${added}장 추가`);
+    if (failed > 0) parts.push(`${failed}장은 추가하지 못했어요`);
+    if (skipped > 0) parts.push(`최대 ${MAX_CHEER_PHOTOS}장이라 ${skipped}장은 건너뛰었어요`);
+    if (parts.length > 0) onPhotoError(parts.join(" · "));
   }
 
   async function handlePhotoDelete(id: string) {
@@ -7191,6 +7519,52 @@ function SettingsTab({
         summary={`월급날 ${dash.settings.payday}일 · ${monthKeyLabel(dash.settings.budgetStartMonth)}부터`}
       >
         <div className="space-y-2.5">
+          <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="settings-payday-input"
+                className="text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]"
+              >
+                월급날
+              </label>
+              <span className="shrink-0 text-[11.5px] font-normal text-[#1F9D6A]">
+                {paydayHint(
+                  { payday: paydayValid ? paydayValue : dash.settings.payday },
+                  paydayPreview.actualDate,
+                  paydayPreview.adjusted,
+                )}
+              </span>
+            </div>
+            <div className="mt-2 flex min-w-0 items-center gap-2">
+              <Input
+                id="settings-payday-input"
+                value={paydayDraft}
+                inputMode="numeric"
+                maxLength={2}
+                aria-label="월급날 (1~31일)"
+                onChange={(e) =>
+                  setPaydayDraft(e.target.value.replace(/\D/g, "").slice(0, 2))
+                }
+                className="h-9 w-16 min-w-0 text-center tabular-nums"
+              />
+              <span className="text-[12px] font-medium text-[#6B7684] dark:text-[#C5CDD6]">일</span>
+              <Button
+                type="button"
+                disabled={!paydayValid || paydayValue === dash.settings.payday}
+                className="ml-auto h-9 rounded-xl bg-[#2DB87E] px-3 text-[12px] text-white hover:bg-[#24A06D] disabled:opacity-50"
+                onClick={() => {
+                  if (paydayValid) onSave({ payday: paydayValue });
+                }}
+              >
+                저장
+              </Button>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-4 text-[#8B95A1]">
+              주말·공휴일이면 직전 평일에 들어와요. 이번 달 입금일 →{" "}
+              {formatKoreanDate(paydayPreview.actualDate)}
+            </p>
+          </div>
+
           <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
             <p className="mb-2 text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
               예산·월급 배분 시작 월
@@ -7364,18 +7738,128 @@ function SettingsTab({
                   )}
                 >
                   <ImagePlus className="size-5" />
-                  {uploading ? "추가 중" : "사진 추가"}
+                  {uploading
+                    ? photoProgress
+                      ? `추가 중 (${photoProgress.done}/${photoProgress.total})`
+                      : "추가 중"
+                    : "사진 추가"}
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
+                    multiple
                     className="sr-only"
                     disabled={uploading}
-                    onChange={(e) => void handlePhotoFile(e.target.files?.[0])}
+                    onChange={(e) => void handlePhotoFiles(e.target.files)}
                   />
                 </label>
               ) : null}
             </div>
+            <p className="mt-2 text-[11px] leading-4 text-[#8B95A1]">
+              여러 장을 한 번에 고를 수 있어요 (최대 {MAX_CHEER_PHOTOS}장)
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+            <button
+              type="button"
+              aria-expanded={quoteEditorOpen}
+              className="flex w-full items-center justify-between gap-2 text-left"
+              onClick={() => setQuoteEditorOpen((v) => !v)}
+            >
+              <span className="min-w-0">
+                <span className="block text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+                  응원 문구
+                </span>
+                <span className="mt-0.5 block text-[11.5px] font-normal text-[#8B95A1]">
+                  {customQuoteTones > 0
+                    ? `직접 설정 ${customQuoteTones}/${RECAP_TONES.length}구간 · 나머지는 기본 문구`
+                    : "기본 문구가 구간별로 랜덤으로 나와요"}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-[#1F9D6A]">
+                {quoteEditorOpen ? "접기" : "편집"}
+                <ChevronDown
+                  className={cn(
+                    "size-4 text-[#B0B8C1] transition-transform duration-200",
+                    quoteEditorOpen ? "rotate-180" : "",
+                  )}
+                />
+              </span>
+            </button>
+            {quoteEditorOpen ? (
+              <div className="mt-3 space-y-3 border-t border-[#F2F4F6] pt-3 dark:border-[#2A303C]">
+                {RECAP_TONES.map((tone) => {
+                  const meta = CHEER_TONE_META[tone];
+                  const lines = quoteDrafts[tone];
+                  const isDefault =
+                    !cheerQuoteLinesDifferFromDefault(tone, lines.map(cleanCheerQuoteDraft).filter(Boolean));
+                  return (
+                    <div key={tone} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="min-w-0 text-[12px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+                          {meta.label}{" "}
+                          <span className="font-normal text-[#8B95A1]">· {meta.range}</span>
+                        </p>
+                        <button
+                          type="button"
+                          className="shrink-0 text-[11px] font-medium text-[#8B95A1]"
+                          onClick={() => resetCheerTone(tone)}
+                        >
+                          기본값
+                        </button>
+                      </div>
+                      {lines.map((line, index) => (
+                        <div key={`${tone}-${index}`} className="flex min-w-0 items-center gap-1.5">
+                          <Input
+                            value={line}
+                            maxLength={CHEER_QUOTE_MAX_LENGTH}
+                            aria-label={`${meta.label} 응원 문구 ${index + 1}`}
+                            onChange={(e) => updateQuoteLine(tone, index, e.target.value)}
+                            className="h-9 min-w-0 flex-1 rounded-lg text-[12px]"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`${meta.label} 문구 삭제`}
+                            className="grid size-8 shrink-0 place-items-center rounded-full text-[#B0B8C1] transition-colors hover:bg-[#FFF1F1] hover:text-[#F04452]"
+                            onClick={() => removeQuoteLine(tone, index)}
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={lines.length >= CHEER_QUOTES_MAX_PER_TONE}
+                        className="text-[11.5px] font-medium text-[#1F9D6A] disabled:opacity-40"
+                        onClick={() => addQuoteLine(tone)}
+                      >
+                        + 문구 추가{isDefault ? "" : " (수정 중)"}
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className="flex items-center justify-between gap-2 border-t border-[#F2F4F6] pt-2.5 dark:border-[#2A303C]">
+                  <button
+                    type="button"
+                    className="shrink-0 text-[11.5px] font-medium text-[#8B95A1]"
+                    onClick={resetAllCheerTones}
+                  >
+                    전체 기본값
+                  </button>
+                  <Button
+                    type="button"
+                    className="h-9 rounded-xl bg-[#2DB87E] px-3.5 text-[12px] text-white hover:bg-[#24A06D]"
+                    onClick={saveCheerQuotes}
+                  >
+                    문구 저장
+                  </Button>
+                </div>
+                <p className="text-[11px] leading-4 text-[#8B95A1]">
+                  빈 줄은 저장되지 않아요. 한 구간을 다 지우면 그 구간은 기본 문구로 돌아갑니다.
+                </p>
+              </div>
+            ) : null}
           </div>
 
           <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={onLogout}>
@@ -8815,11 +9299,28 @@ function RecapModal({
   onToast: (message: string) => void;
 }) {
   const [photoIndex, setPhotoIndex] = useState(0);
+  // 임의의 시작 시드(대시보드를 받은 뒤에만 그려져 서버/하이드레이션 불일치 없음)
+  const [quoteSeed] = useState(() => Math.floor(Math.random() * 100_000));
+  const [quoteTick, setQuoteTick] = useState(0);
   const [pending, setPending] = useState(false);
   const photos = dash.cheerPhotos ?? [];
   const photo = photos.length > 0 ? (photos[photoIndex % photos.length] ?? null) : null;
   const summary = useMemo(() => summarizeDay(dash.todayItems), [dash.todayItems]);
-  const cheer = cheerForSpend(dash.todayExpense);
+  const hasAnyExpense = dash.todayItems.some((item) => item.type === "expense");
+  // 통계 제외 지출만 있는 날은 0원(무지출) 티어가 아니라 그 지출을 기준으로 평가한다.
+  const cheerAmount =
+    dash.todayExpense > 0 ? dash.todayExpense : hasAnyExpense ? summary.excludedTotal : 0;
+  const quotesKey = JSON.stringify(dash.settings.cheerQuotes ?? {});
+  const cheer = useMemo(
+    () =>
+      cheerForSpend(cheerAmount, {
+        quotes: dash.settings.cheerQuotes,
+        seed: quoteSeed + quoteTick,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cheerAmount, quotesKey, quoteSeed, quoteTick],
+  );
+  const zeroDay = cheer.tone === "zero" && !hasAnyExpense;
   const closed = dash.todayRecap.closed;
   const closedClock = dash.todayRecap.closedAt
     ? formatClockKst(dash.todayRecap.closedAt)
@@ -8896,12 +9397,13 @@ function RecapModal({
                 {photos.length > 1 ? (
                   <button
                     type="button"
-                    aria-label="다른 사진"
-                    title="다른 사진 보기"
+                    aria-label="다른 사진·문구"
+                    title="다른 사진·문구 보기"
                     className="absolute right-0 bottom-0 z-10 grid size-7 place-items-center rounded-full bg-white text-[#8B95A1] shadow-[0_2px_8px_rgba(25,31,40,0.12)] ring-1 ring-black/[0.06] transition-colors hover:text-[#E91E8C] dark:bg-[#252B36] dark:text-[#A3AEB9] dark:ring-white/[0.08] dark:hover:text-[#FF8BC4]"
-                    onClick={() =>
-                      setPhotoIndex((index) => (index + 1) % photos.length)
-                    }
+                    onClick={() => {
+                      setPhotoIndex((index) => (index + 1) % photos.length);
+                      setQuoteTick((t) => t + 1);
+                    }}
                   >
                     <RefreshCw className="size-3.5" />
                   </button>
@@ -8911,7 +9413,7 @@ function RecapModal({
                 <p className="text-[13px] leading-snug font-semibold tracking-tight text-[#E91E8C] dark:text-[#FF8BC4]">
                   원필이의 오늘 소비 평가
                 </p>
-                {cheer.zeroDay ? (
+                {zeroDay ? (
                   <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[10.5px] font-medium text-[#E91E8C] ring-1 ring-[#FFD6E4] dark:bg-[#1A1216]/70 dark:text-[#FF8BC4] dark:ring-[#5C3048]/60">
                     <Sparkles className="size-3" />
                     무지출 데이 달성!
@@ -8920,6 +9422,15 @@ function RecapModal({
                 <p className="mt-1.5 text-[20px] leading-tight font-semibold tracking-tight text-[#191F28] dark:text-[#FCE7F0]">
                   {cheer.message}
                 </p>
+                <button
+                  type="button"
+                  aria-label="응원 문구 바꾸기"
+                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/70 px-2 py-0.5 text-[10.5px] font-medium text-[#8B95A1] transition-colors hover:text-[#E91E8C] dark:bg-[#1A1216]/60 dark:text-[#A3AEB9]"
+                  onClick={() => setQuoteTick((t) => t + 1)}
+                >
+                  <RefreshCw className="size-3" />
+                  문구 바꾸기
+                </button>
               </div>
             </div>
             <div className="mt-3">

@@ -1,4 +1,5 @@
 import { jsonError, jsonOk, requireViewer } from "@/lib/api-auth";
+import { isDateKey } from "@/lib/time";
 import {
   addCard,
   addCardPayback,
@@ -72,6 +73,12 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const action = typeof body.action === "string" ? body.action : "";
   const date = typeof body.date === "string" ? body.date : undefined;
+  // 어느 날짜의 대시보드를 돌려줄지는 viewDate가 결정한다.
+  // body.date는 기록(거래) 자체의 날짜이므로, 둘을 분리해야 모달에서 고른 날짜로 저장/수정 된다.
+  const dashboardDate =
+    typeof body.viewDate === "string" && isDateKey(body.viewDate)
+      ? body.viewDate
+      : date;
 
   try {
     let createdId: string | undefined;
@@ -182,7 +189,7 @@ export async function POST(request: Request) {
     } else {
       return jsonError("알 수 없는 요청입니다.");
     }
-    const data = await getDashboard(viewer.sub, date);
+    const data = await getDashboard(viewer.sub, dashboardDate);
     // 새로 만든 기록 id를 함께 돌려줘 바로 기록 토스트의 "되돌리기"가 기존 삭제 API를 쓸 수 있게 한다.
     // add_tx 뒤에는 같은 금액·사용처 2회 이상 감지 결과(presetSuggestion)도 함께 돌려준다.
     return jsonOk({

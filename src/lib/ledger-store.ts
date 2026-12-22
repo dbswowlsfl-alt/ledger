@@ -76,6 +76,7 @@ import {
 import {
   MAX_CHEER_PHOTO_DATA_URL_LENGTH,
   MAX_CHEER_PHOTOS,
+  sanitizeCheerQuotes,
 } from "@/lib/recap";
 import { normalizePresetText } from "@/lib/chosung";
 import {
@@ -84,6 +85,7 @@ import {
   calendarGrid,
   clampMonthKey,
   clampMonthStartDay,
+  clampPaydayDay,
   clampWeekStartDay,
   daysInclusive,
   isDateKey,
@@ -316,6 +318,7 @@ type SettingsRow = {
   side_split_jar1: number | string;
   side_split_jar2: number | string;
   jars_seeded: boolean | string;
+  cheer_quotes: unknown;
 };
 
 type CategoryRow = {
@@ -546,7 +549,7 @@ function mapSettings(row: SettingsRow | undefined): UserSettings {
   return {
     monthStartDay: clampMonthStartDay(asInt(row?.month_start_day, 1)),
     weekStartDay: clampWeekStartDay(asInt(row?.week_start_day, 1)),
-    payday: clampMonthStartDay(asInt(row?.payday, 10)),
+    payday: clampPaydayDay(asInt(row?.payday, 10)),
     salaryAmount: Math.max(0, asInt(row?.salary_amount, 0)),
     savingsAmount: Math.max(0, asInt(row?.savings_amount, 0)),
     emergencyAmount: Math.max(0, asInt(row?.emergency_amount, 0)),
@@ -570,6 +573,7 @@ function mapSettings(row: SettingsRow | undefined): UserSettings {
     sideSplitDebt: sideSplit.debt,
     sideSplitJar1: sideSplit.jar1,
     sideSplitJar2: sideSplit.jar2,
+    cheerQuotes: sanitizeCheerQuotes(row?.cheer_quotes),
   };
 }
 
@@ -985,7 +989,8 @@ async function loadSettings(userId: string): Promise<UserSettings> {
             emergency_months, emergency_saved,
             existing_savings_amount, existing_savings_note, budget_start_month,
             debt_initial_amount, debt_remaining_amount, debt_monthly_target, debt_payday,
-            milestone_labels, side_split_debt, side_split_jar1, side_split_jar2, jars_seeded
+            milestone_labels, side_split_debt, side_split_jar1, side_split_jar2, jars_seeded,
+            cheer_quotes
        from user_settings where user_id = $1::uuid limit 1`,
     [userId],
   );
@@ -1644,6 +1649,8 @@ export async function getDashboard(
   await ensureUserDefaults(userId);
   await ensureItemPresetSchema();
   const today = dateKey && isDateKey(dateKey) ? dateKey : todayKeyKst();
+  // 실제 오늘(선택한 날짜 dateKey와 별개). 무지출 판정은 항상 실제 오늘까지만 한다.
+  const realToday = todayKeyKst();
   const settings = await loadSettings(userId);
   const categories = await loadCategories(userId);
   const week = weekRange(today, settings.weekStartDay);
@@ -1704,6 +1711,7 @@ export async function getDashboard(
     resellItems,
     cardPaybacks,
     quickPresets,
+    firstRecordRows,
   ] = await Promise.all([
     loadTransactions(userId, rangeStart, rangeEnd),
     loadSubscriptions(userId, todayKeyKst()),
@@ -1725,7 +1733,17 @@ export async function getDashboard(
     loadResellItems(userId),
     loadCardPaybacks(userId),
     loadQuickPresets(userId),
+    sql<{ d: string | null }>(
+      `select min(date) as d from transactions where user_id = $1::uuid`,
+      [userId],
+    ),
   ]);
+
+  // 무지출 표시는 "기록을 시작한 날"부터만 의미가 있다.
+  // (계정의 가장 빠른 거래 날짜 = 기록 시작일; 거래가 하나도 없으면 null)
+  const firstRecordDate = firstRecordRows[0]?.d
+    ? String(firstRecordRows[0].d).slice(0, 10)
+    : null;
 
   const inRange = (t: Transaction, start: string, end: string) =>
     t.date >= start && t.date <= end;
@@ -1834,12 +1852,19 @@ export async function getDashboard(
   const topSpendName = topCategory?.name ?? "";
   const topSpendAmount = topCategory?.spent ?? 0;
   const topSpendRatio = monthExpense > 0 ? topSpendAmount / monthExpense : 0;
+  // 무지출 판정용: 예산 제외(excludedFromBudget)·리셀 매입 등 체크와 상관없이
+  // 그 날짜에 "지출" 거래가 하나라도 있으면 무지출이 아니다.
+  const anyExpenseDates = new Set(
+    items.filter((t) => t.type === "expense").map((t) => t.date),
+  );
   let noSpendDays = 0;
-  for (let date = month.start; date <= today; date = addDaysKey(date, 1)) {
-    const spent = monthItems
-      .filter((t) => t.type === "expense" && countable(t) && t.date === date)
-      .reduce((s, t) => s + t.amount, 0);
-    if (spent === 0) noSpendDays += 1;
+  if (firstRecordDate) {
+    const noSpendCountEnd = realToday < month.end ? realToday : month.end;
+    for (let date = month.start; date <= noSpendCountEnd; date = addDaysKey(date, 1)) {
+      if (date < firstRecordDate) continue;
+      if (anyExpenseDates.has(date)) continue;
+      noSpendDays += 1;
+    }
   }
   const livingLeft = livingBudget - monthExpense;
   const weeklyLivingBudget = Math.round(livingBudget / 4);
@@ -2048,7 +2073,12 @@ export async function getDashboard(
       bill:
         subscriptions.some((sub) => sub.active && sub.billingDay === dayNum) ||
         fixedCosts.some((item) => item.active && item.billingDay === dayNum),
-      noSpend: date >= month.start && date <= today && expense === 0,
+      noSpend:
+        date >= month.start &&
+        date <= realToday &&
+        firstRecordDate !== null &&
+        date >= firstRecordDate &&
+        !anyExpenseDates.has(date),
       resist: resistAll.some((r) => r.date === date),
       debtRepay: settings.debtPayday === dayNum,
     };
@@ -2693,7 +2723,7 @@ export async function updateSettings(
     payday:
       input.payday == null
         ? current.payday
-        : clampMonthStartDay(Number(input.payday)),
+        : clampPaydayDay(Number(input.payday)),
     salaryAmount:
       input.salaryAmount == null
         ? current.salaryAmount
@@ -2762,6 +2792,10 @@ export async function updateSettings(
     sideSplitDebt: nextSplit.debt,
     sideSplitJar1: nextSplit.jar1,
     sideSplitJar2: nextSplit.jar2,
+    cheerQuotes:
+      input.cheerQuotes == null
+        ? current.cheerQuotes
+        : sanitizeCheerQuotes(input.cheerQuotes as unknown),
   };
   await sql(
     `update user_settings set
@@ -2786,6 +2820,7 @@ export async function updateSettings(
         side_split_debt = $20,
         side_split_jar1 = $21,
         side_split_jar2 = $22,
+        cheer_quotes = $23::jsonb,
         updated_at = now()
       where user_id = $1::uuid`,
     [
@@ -2811,6 +2846,7 @@ export async function updateSettings(
       next.sideSplitDebt,
       next.sideSplitJar1,
       next.sideSplitJar2,
+      JSON.stringify(next.cheerQuotes),
     ],
   );
   return next;
@@ -4588,7 +4624,7 @@ export async function addCheerPhoto(
     [userId],
   );
   if (asInt(count[0]?.n, 0) >= MAX_CHEER_PHOTOS) {
-    throw new Error("응원 사진은 10장까지 보관할 수 있습니다.");
+    throw new Error(`응원 사진은 ${MAX_CHEER_PHOTOS}장까지 보관할 수 있습니다.`);
   }
   const maxOrder = await sql<{ n: string }>(
     `select coalesce(max(sort_order), -1)::text as n
