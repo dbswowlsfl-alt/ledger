@@ -76,6 +76,52 @@ export async function sql<T = Record<string, unknown>>(
   return (await (await local).query<T>(text, params)).rows;
 }
 
+export type TxQuery = <T = Record<string, unknown>>(
+  text: string,
+  params?: unknown[],
+) => Promise<T[]>;
+
+/** Run several statements atomically on one connection. */
+export async function withTransaction<T>(fn: (tx: TxQuery) => Promise<T>): Promise<T> {
+  if (databaseUrl !== "") {
+    await ensurePostgresMigrations();
+    pool ??= new pg.Pool({
+      connectionString: databaseUrl,
+      max: 5,
+      connectionTimeoutMillis: 10_000,
+    });
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      const result = await fn(async <R>(text: string, params: unknown[] = []) =>
+        (await client.query(text, params)).rows as R[],
+      );
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  const db = await (local ??= startLocal().catch((error: unknown) => {
+    local = undefined;
+    throw error;
+  }));
+  await db.query("begin");
+  try {
+    const result = await fn(async <R>(text: string, params: unknown[] = []) =>
+      (await db.query<R>(text, params)).rows,
+    );
+    await db.query("commit");
+    return result;
+  } catch (error) {
+    await db.query("rollback").catch(() => {});
+    throw error;
+  }
+}
+
 async function resolveMigrationsDir(): Promise<string | null> {
   const root = process.env.LEDGER_ROOT?.trim() || process.cwd();
   const candidates = [

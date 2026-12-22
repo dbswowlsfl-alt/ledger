@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { accountIdFromSub } from "@/lib/account-store";
 import { CARD_BENEFIT_MAX_LENGTH } from "@/lib/benefit-tags";
-import { sql } from "@/lib/db";
+import { sql, withTransaction } from "@/lib/db";
+import {
+  MAX_INSTALLMENT_MONTHS,
+  addMonthsKey,
+  clampInstallmentMonths,
+  summarizeCardBill,
+  type BillingTx,
+} from "@/lib/installment";
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   DEFAULT_INCOME_CATEGORIES,
@@ -57,8 +64,16 @@ import {
 } from "@/lib/time";
 
 const MAX_AMOUNT = 1_000_000_000;
+const PREPAID_SOURCE_MAX_LENGTH = 40;
+const MAX_BULK_IDS = 200;
 const FOOD_GROUPS = new Set<FoodGroup>(["eat_out", "delivery", "grocery", "cafe"]);
 const FOOD_BUCKETS = new Set<FoodBucket>(["meal", "drink"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EXTRA_INCOME_CATEGORIES: Array<{ name: string; color: string }> = [
+  { name: SIDE_INCOME_CATEGORY_NAME, color: "#2f9e6b" },
+  { name: "용돈", color: "#d98a2b" },
+  { name: "환급/정산", color: "#4c8f8a" },
+];
 
 function userIdFromSub(sub: string): string {
   const id = accountIdFromSub(sub);
@@ -103,6 +118,14 @@ function clampOptionalName(raw: unknown, max: number, label: string): string {
     throw new Error(`${label}은 ${max}자까지 입력할 수 있습니다.`);
   }
   return name;
+}
+
+function clampPrepaidSource(raw: unknown): string {
+  const source = typeof raw === "string" ? raw.trim() : "";
+  if (source.length > PREPAID_SOURCE_MAX_LENGTH) {
+    throw new Error(`선결제 출처는 ${PREPAID_SOURCE_MAX_LENGTH}자까지 입력할 수 있습니다.`);
+  }
+  return source;
 }
 
 function clampMonths(value: unknown): number {
@@ -243,6 +266,10 @@ type TxRow = {
   excluded_from_budget: boolean | string;
   card_id: string | null;
   card_name: string | null;
+  prepaid: boolean | string;
+  prepaid_source: string;
+  prepaid_at: string | Date | null;
+  installment_months: number | string;
 };
 
 type CardRow = {
@@ -254,9 +281,20 @@ type CardRow = {
   benefit: string;
   billing_day: number | string;
   statement_amount: number | string;
+  include_expected_bill: boolean | string;
   sort_order: number | string;
   active: boolean | string;
 };
+
+type CardBillingRow = {
+  card_id: string;
+  date: string;
+  amount: number | string;
+  prepaid: boolean | string;
+  installment_months: number | string;
+};
+
+type CardBillingItem = BillingTx & { cardId: string };
 
 type SubRow = {
   id: string;
@@ -391,6 +429,10 @@ function mapTx(row: TxRow): Transaction {
     excludedFromBudget: asBool(row.excluded_from_budget),
     cardId: row.card_id,
     cardName: row.card_name,
+    prepaid: asBool(row.prepaid),
+    prepaidSource: (row.prepaid_source ?? "").trim(),
+    prepaidAt: row.prepaid_at ? isoFromDb(row.prepaid_at) : null,
+    installmentMonths: clampInstallmentMonths(row.installment_months),
   };
 }
 
@@ -404,6 +446,7 @@ function mapCard(row: CardRow): CardAccount {
     benefit: (row.benefit ?? "").trim(),
     billingDay: Math.max(0, Math.min(28, asInt(row.billing_day, 0))),
     statementAmount: Math.max(0, asInt(row.statement_amount, 0)),
+    includeExpectedBill: asBool(row.include_expected_bill),
     sortOrder: asInt(row.sort_order, 0),
     active: asBool(row.active),
   };
@@ -491,7 +534,7 @@ export async function ensureUserDefaults(userId: string): Promise<void> {
     [userId],
   );
   if (asInt(existing[0]?.n, 0) > 0) {
-    await ensureSideIncomeCategory(userId);
+    await ensureIncomeCategories(userId);
     await ensureSpendCategories(userId);
     return;
   }
@@ -601,20 +644,27 @@ async function ensureSpendCategories(userId: string): Promise<void> {
   }
 }
 
-async function ensureSideIncomeCategory(userId: string): Promise<void> {
-  const rows = await sql<{ id: string }>(
-    `select id::text from categories
-      where user_id = $1::uuid and kind = 'income' and lower(name) = lower($2)
-      limit 1`,
-    [userId, SIDE_INCOME_CATEGORY_NAME],
-  );
-  if (rows[0]) return;
-  await sql(
-    `insert into categories
-       (id, user_id, name, color, kind, sort_order, weekly_limit, food_group, food_bucket)
-     values ($1::uuid, $2::uuid, $3, $4, 'income', 2, 0, null, null)`,
-    [randomUUID(), userId, SIDE_INCOME_CATEGORY_NAME, "#2f9e6b"],
-  );
+async function ensureIncomeCategories(userId: string): Promise<void> {
+  for (const cat of EXTRA_INCOME_CATEGORIES) {
+    const rows = await sql<{ id: string }>(
+      `select id::text from categories
+        where user_id = $1::uuid and kind = 'income' and lower(name) = lower($2)
+        limit 1`,
+      [userId, cat.name],
+    );
+    if (rows[0]) continue;
+    const maxOrder = await sql<{ n: string }>(
+      `select coalesce(max(sort_order), -1)::text as n
+         from categories where user_id = $1::uuid and kind = 'income'`,
+      [userId],
+    );
+    await sql(
+      `insert into categories
+         (id, user_id, name, color, kind, sort_order, weekly_limit, food_group, food_bucket)
+       values ($1::uuid, $2::uuid, $3, $4, 'income', $5, 0, null, null)`,
+      [randomUUID(), userId, cat.name, cat.color, asInt(maxOrder[0]?.n, -1) + 1],
+    );
+  }
 }
 
 async function loadSettings(userId: string): Promise<UserSettings> {
@@ -650,7 +700,8 @@ async function loadTransactions(
   const rows = await sql<TxRow>(
     `select t.id::text, t.date, t.type, t.amount, t.category_id::text,
             c.name as category_name, c.color as category_color, c.food_group, c.food_bucket,
-            t.memo, t.is_reward, t.excluded_from_budget, t.card_id::text, cards.name as card_name
+            t.memo, t.is_reward, t.excluded_from_budget, t.card_id::text, cards.name as card_name,
+            t.prepaid, t.prepaid_source, t.prepaid_at, t.installment_months
        from transactions t
        join categories c on c.id = t.category_id
        left join cards on cards.id = t.card_id
@@ -659,6 +710,31 @@ async function loadTransactions(
     [userId, start, end],
   );
   return rows.map(mapTx);
+}
+
+/** Countable card expenses over a window, used for installment billing slices. */
+async function loadCardBillingItems(
+  userId: string,
+  startDate: string,
+  endDate: string,
+): Promise<CardBillingItem[]> {
+  const rows = await sql<CardBillingRow>(
+    `select t.card_id::text as card_id, t.date, t.amount, t.prepaid, t.installment_months
+       from transactions t
+      where t.user_id = $1::uuid
+        and t.type = 'expense'
+        and t.excluded_from_budget = false
+        and t.card_id is not null
+        and t.date >= $2 and t.date <= $3`,
+    [userId, startDate, endDate],
+  );
+  return rows.map((row) => ({
+    cardId: row.card_id,
+    date: row.date.slice(0, 10),
+    amount: asInt(row.amount, 0),
+    prepaid: asBool(row.prepaid),
+    installmentMonths: clampInstallmentMonths(row.installment_months),
+  }));
 }
 
 async function loadSubscriptions(userId: string, today: string): Promise<Subscription[]> {
@@ -751,7 +827,7 @@ async function loadSavingsGoals(
 async function loadCards(userId: string): Promise<CardAccount[]> {
   const rows = await sql<CardRow>(
     `select id::text, name, color, month_limit, performance_target, benefit,
-            billing_day, statement_amount, sort_order, active
+            billing_day, statement_amount, include_expected_bill, sort_order, active
        from cards
       where user_id = $1::uuid
       order by active desc, sort_order, name`,
@@ -800,31 +876,36 @@ async function loadDailyRecap(userId: string, date: string): Promise<DailyRecap>
 function spendByCard(
   cards: CardAccount[],
   monthItems: Transaction[],
-  prevMonthItems: Transaction[],
+  billingItems: CardBillingItem[],
+  prevMonthKey: string,
   today: string,
   monthEnd: string,
 ): CardSpend[] {
   return cards
     .filter((card) => card.active)
     .map((card) => {
-      const spent = monthItems
-        .filter(
-          (t) => t.type === "expense" && countable(t) && t.cardId === card.id,
-        )
-        .reduce((sum, t) => sum + t.amount, 0);
-      const prevSpent = prevMonthItems
-        .filter(
-          (t) => t.type === "expense" && countable(t) && t.cardId === card.id,
-        )
-        .reduce((sum, t) => sum + t.amount, 0);
+      const cardMonthItems = monthItems.filter(
+        (t) => t.type === "expense" && countable(t) && t.cardId === card.id,
+      );
+      const cardBillingItems = billingItems.filter(
+        (t) => t.cardId === card.id,
+      );
+      const bill = summarizeCardBill({
+        statementAmount: card.statementAmount,
+        includeExpectedBill: card.includeExpectedBill,
+        monthItems: cardMonthItems,
+        billingItems: cardBillingItems,
+        billingMonthKey: prevMonthKey,
+      });
+      const spent = bill.spent;
       const remaining = card.monthLimit > 0 ? card.monthLimit - spent : 0;
       const ratio = card.monthLimit > 0 ? spent / card.monthLimit : 0;
       const performanceRemaining =
         card.performanceTarget > 0 ? Math.max(0, card.performanceTarget - spent) : 0;
       const performanceRatio =
         card.performanceTarget > 0 ? spent / card.performanceTarget : 0;
-      const dueManual = card.statementAmount > 0;
-      const dueAmount = dueManual ? card.statementAmount : prevSpent;
+      const dueManual = bill.manualDue;
+      const dueAmount = bill.dueAmount;
       const dueDate =
         card.billingDay > 0 ? nextBillingDate(today, card.billingDay) : "";
       const performanceDaysLeft = Math.max(1, daysInclusive(today, monthEnd));
@@ -841,10 +922,16 @@ function spendByCard(
         benefit: card.benefit,
         billingDay: card.billingDay,
         statementAmount: card.statementAmount,
+        includeExpectedBill: card.includeExpectedBill,
         dueAmount,
+        billingDue: bill.billingDue,
         dueDate,
         daysUntilDue: dueDate ? daysUntil(today, dueDate) : 0,
         dueManual,
+        computedDue: bill.computedDue,
+        prepaidThisMonth: bill.prepaidThisMonth,
+        prepaidDeduction: bill.prepaidDeduction,
+        expectedIncluded: bill.expectedIncluded,
         spent,
         remaining,
         ratio,
@@ -907,6 +994,8 @@ export async function getDashboard(
 
   const rangeStart = [week.start, prevWeek.start, month.start, prevMonth.start].sort()[0]!;
   const rangeEnd = [week.end, month.end, today].sort().at(-1)!;
+  const prevMonthKey = monthKeyFromDate(prevMonth.start);
+  const billingStartDate = `${addMonthsKey(prevMonthKey, -(MAX_INSTALLMENT_MONTHS - 1))}-01`;
   const [
     items,
     subscriptions,
@@ -918,6 +1007,7 @@ export async function getDashboard(
     savingsGoals,
     cheerPhotos,
     todayRecap,
+    cardBillingItems,
   ] = await Promise.all([
     loadTransactions(userId, rangeStart, rangeEnd),
     loadSubscriptions(userId, todayKeyKst()),
@@ -929,6 +1019,7 @@ export async function getDashboard(
     loadSavingsGoals(userId, settings.savingsAmount),
     loadCheerPhotos(userId),
     loadDailyRecap(userId, today),
+    loadCardBillingItems(userId, billingStartDate, prevMonth.end),
   ]);
 
   const inRange = (t: Transaction, start: string, end: string) =>
@@ -961,8 +1052,19 @@ export async function getDashboard(
     ? rawCategorySpend
     : rawCategorySpend.map((item) => ({ ...item, status: "none" as LimitStatus }));
   const foodSpend = categorySpend.filter((c) => c.foodBucket);
-  const cardSpend = spendByCard(cards, monthItems, prevMonthItems, today, month.end);
+  const cardSpend = spendByCard(
+    cards,
+    monthItems,
+    cardBillingItems,
+    prevMonthKey,
+    today,
+    month.end,
+  );
   const cardMonthTotal = cardSpend.reduce((s, card) => s + card.spent, 0);
+  const expectedBillIncluded = cardSpend.reduce(
+    (s, card) => s + card.expectedIncluded,
+    0,
+  );
   const cardDueTotal = cardSpend
     .filter((card) => card.billingDay > 0)
     .reduce((s, card) => s + card.dueAmount, 0);
@@ -995,7 +1097,7 @@ export async function getDashboard(
       fixedCostMonthly -
       subscriptionMonthly,
   );
-  const monthExpense = sumExpense(monthItems);
+  const monthExpense = sumExpense(monthItems) + expectedBillIncluded;
   const weekExpense = sumExpense(weekItems);
   const weekElapsedDays = Math.max(
     1,
@@ -1156,9 +1258,11 @@ export async function getDashboard(
       .reduce((s, t) => s + t.amount, 0),
     weekResist: resists.reduce((s, r) => s + r.amount, 0),
     monthExpense,
+    expectedBillIncluded,
     monthIncome: sumIncome(monthItems),
     monthSalaryIncome,
     monthSideIncome,
+    monthOtherIncome: sumIncome(monthItems) - monthSalaryIncome,
     salaryReceived: monthSalaryIncome > 0,
     cardDueTotal,
     monthFood,
@@ -1247,6 +1351,9 @@ export async function addTransaction(
     memo?: unknown;
     isReward?: unknown;
     excludedFromBudget?: unknown;
+    prepaid?: unknown;
+    prepaidSource?: unknown;
+    installmentMonths?: unknown;
   },
 ): Promise<Transaction> {
   const userId = userIdFromSub(sub);
@@ -1260,6 +1367,11 @@ export async function addTransaction(
   const memo = clampMemo(input.memo);
   const isReward = type === "expense" && asBool(input.isReward);
   const excludedFromBudget = asBool(input.excludedFromBudget);
+  const prepaid = type === "expense" && asBool(input.prepaid);
+  const prepaidSource = prepaid ? clampPrepaidSource(input.prepaidSource) : "";
+  const prepaidAt = prepaid ? new Date().toISOString() : null;
+  const installmentMonths =
+    type === "expense" ? clampInstallmentMonths(input.installmentMonths ?? 1) : 1;
   const category = await requireCategory(userId, categoryId, type);
   const card =
     type === "expense" ? await requireCard(userId, input.cardId) : null;
@@ -1287,8 +1399,9 @@ export async function addTransaction(
   const id = randomUUID();
   await sql(
     `insert into transactions
-       (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget)
-     values ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, $8, $9::uuid, $10)`,
+       (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+        prepaid, prepaid_source, prepaid_at, installment_months)
+     values ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, $8, $9::uuid, $10, $11, $12, $13, $14)`,
     [
       id,
       userId,
@@ -1300,6 +1413,10 @@ export async function addTransaction(
       isReward,
       card?.id ?? null,
       excludedFromBudget,
+      prepaid,
+      prepaidSource,
+      prepaidAt,
+      installmentMonths,
     ],
   );
   return {
@@ -1317,6 +1434,10 @@ export async function addTransaction(
     excludedFromBudget,
     cardId: card?.id ?? null,
     cardName: card?.name ?? null,
+    prepaid,
+    prepaidSource,
+    prepaidAt,
+    installmentMonths,
   };
 }
 
@@ -1329,7 +1450,7 @@ async function requireCard(
   if (!id) return null;
   const rows = await sql<CardRow>(
     `select id::text, name, color, month_limit, performance_target, benefit,
-            billing_day, statement_amount, sort_order, active
+            billing_day, statement_amount, include_expected_bill, sort_order, active
        from cards
       where user_id = $1::uuid and id = $2::uuid
       limit 1`,
@@ -1353,18 +1474,30 @@ export async function updateTransaction(
     memo?: unknown;
     isReward?: unknown;
     excludedFromBudget?: unknown;
+    prepaid?: unknown;
+    prepaidSource?: unknown;
+    installmentMonths?: unknown;
   },
 ): Promise<void> {
   const userId = userIdFromSub(sub);
   const id = typeof input.id === "string" ? input.id : "";
   if (!id) throw new Error("내역을 선택해 주세요.");
-  const existing = await sql<{ id: string }>(
-    `select id::text from transactions
+  const existing = await sql<{
+    id: string;
+    prepaid: boolean | string;
+    prepaid_source: string;
+    prepaid_at: string | Date | null;
+    installment_months: number | string;
+  }>(
+    `select id::text, prepaid, prepaid_source, prepaid_at, installment_months
+       from transactions
       where user_id = $1::uuid and id = $2::uuid
       limit 1`,
     [userId, id],
   );
   if (!existing[0]) throw new Error("내역을 찾을 수 없습니다.");
+  const prev = existing[0];
+  const wasPrepaid = asBool(prev.prepaid);
   const date =
     typeof input.date === "string" && isDateKey(input.date)
       ? input.date
@@ -1375,6 +1508,30 @@ export async function updateTransaction(
   const memo = clampMemo(input.memo);
   const isReward = type === "expense" && asBool(input.isReward);
   const excludedFromBudget = asBool(input.excludedFromBudget);
+  const prepaid =
+    type === "expense" &&
+    (input.prepaid === undefined ? wasPrepaid : asBool(input.prepaid));
+  const prepaidSource = prepaid
+    ? input.prepaidSource === undefined
+      ? wasPrepaid
+        ? clampPrepaidSource(prev.prepaid_source)
+        : ""
+      : clampPrepaidSource(input.prepaidSource)
+    : "";
+  const prevPrepaidAt = prev.prepaid_at ? isoFromDb(prev.prepaid_at) : null;
+  const prepaidAt = prepaid
+    ? wasPrepaid && prevPrepaidAt
+      ? prevPrepaidAt
+      : new Date().toISOString()
+    : null;
+  const installmentMonths =
+    type === "expense"
+      ? clampInstallmentMonths(
+          input.installmentMonths === undefined
+            ? prev.installment_months
+            : input.installmentMonths,
+        )
+      : 1;
   const category = await requireCategory(userId, categoryId, type);
   const card =
     type === "expense" ? await requireCard(userId, input.cardId) : null;
@@ -1403,7 +1560,8 @@ export async function updateTransaction(
     `update transactions
         set date = $3, type = $4, amount = $5, category_id = $6::uuid,
             memo = $7, is_reward = $8, card_id = $9::uuid,
-            excluded_from_budget = $10
+            excluded_from_budget = $10, prepaid = $11, prepaid_source = $12,
+            prepaid_at = $13, installment_months = $14
       where user_id = $1::uuid and id = $2::uuid`,
     [
       userId,
@@ -1416,8 +1574,92 @@ export async function updateTransaction(
       isReward,
       card?.id ?? null,
       excludedFromBudget,
+      prepaid,
+      prepaidSource,
+      prepaidAt,
+      installmentMonths,
     ],
   );
+}
+
+export async function bulkUpdateTransactions(
+  sub: string,
+  input: {
+    ids?: unknown;
+    op?: unknown;
+    payload?: unknown;
+  },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const rawIds = Array.isArray(input.ids) ? input.ids : [];
+  const ids = [
+    ...new Set(
+      rawIds
+        .filter((value): value is string => typeof value === "string")
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (ids.length === 0) throw new Error("내역을 선택해 주세요.");
+  if (ids.length > MAX_BULK_IDS) {
+    throw new Error(`한 번에 ${MAX_BULK_IDS}건까지 처리할 수 있습니다.`);
+  }
+  if (ids.some((id) => !UUID_RE.test(id))) {
+    throw new Error("내역을 찾을 수 없습니다.");
+  }
+  const op = typeof input.op === "string" ? input.op : "";
+  const payload = (
+    input.payload && typeof input.payload === "object" ? input.payload : {}
+  ) as Record<string, unknown>;
+
+  const card = op === "card" ? await requireCard(userId, payload.cardId) : null;
+  const source = op === "prepaid" ? clampPrepaidSource(payload.source) : "";
+  const excluded = op === "exclude" ? (payload.excluded == null ? true : asBool(payload.excluded)) : true;
+
+  await withTransaction(async (tx) => {
+    const owned = await tx<{ id: string }>(
+      `select id::text from transactions
+        where user_id = $1::uuid and id = any($2::uuid[])
+        for update`,
+      [userId, ids],
+    );
+    if (owned.length !== ids.length) {
+      throw new Error("내역을 찾을 수 없습니다.");
+    }
+    if (op === "prepaid") {
+      await tx(
+        `update transactions
+            set prepaid = true, prepaid_source = $3,
+                prepaid_at = coalesce(prepaid_at, now())
+          where user_id = $1::uuid and id = any($2::uuid[]) and type = 'expense'`,
+        [userId, ids, source],
+      );
+    } else if (op === "unprepaid") {
+      await tx(
+        `update transactions
+            set prepaid = false, prepaid_source = '', prepaid_at = null
+          where user_id = $1::uuid and id = any($2::uuid[]) and type = 'expense'`,
+        [userId, ids],
+      );
+    } else if (op === "exclude") {
+      await tx(
+        `update transactions
+            set excluded_from_budget = $3
+          where user_id = $1::uuid and id = any($2::uuid[])`,
+        [userId, ids, excluded],
+      );
+    } else if (op === "card") {
+      await tx(
+        `update transactions
+            set card_id = $3::uuid
+          where user_id = $1::uuid and id = any($2::uuid[]) and type = 'expense'`,
+        [userId, ids, card?.id ?? null],
+      );
+    } else {
+      throw new Error("알 수 없는 요청입니다.");
+    }
+  });
 }
 
 export async function deleteTransaction(sub: string, id: string): Promise<void> {
@@ -2039,6 +2281,7 @@ export async function addCard(
     benefit?: unknown;
     billingDay?: unknown;
     statementAmount?: unknown;
+    includeExpectedBill?: unknown;
   },
 ): Promise<void> {
   const userId = userIdFromSub(sub);
@@ -2053,6 +2296,7 @@ export async function addCard(
   const billingDay = Math.max(0, Math.min(28, asInt(input.billingDay, 0)));
   const statementAmount =
     input.statementAmount == null ? 0 : clampAmount(input.statementAmount, true);
+  const includeExpectedBill = asBool(input.includeExpectedBill);
   const existing = await loadCards(userId);
   const color = parseColor(
     input.color,
@@ -2062,8 +2306,8 @@ export async function addCard(
     await sql(
       `insert into cards
          (id, user_id, name, color, month_limit, performance_target, benefit,
-          billing_day, statement_amount, sort_order)
-       values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          billing_day, statement_amount, include_expected_bill, sort_order)
+       values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
         randomUUID(),
         userId,
@@ -2074,6 +2318,7 @@ export async function addCard(
         benefit,
         billingDay,
         statementAmount,
+        includeExpectedBill,
         existing.length,
       ],
     );
@@ -2098,6 +2343,7 @@ export async function updateCard(
     billingDay?: unknown;
     statementAmount?: unknown;
     active?: unknown;
+    includeExpectedBill?: unknown;
   },
 ): Promise<void> {
   const userId = userIdFromSub(sub);
@@ -2105,7 +2351,7 @@ export async function updateCard(
   if (!id) throw new Error("카드를 선택해 주세요.");
   const rows = await sql<CardRow>(
     `select id::text, name, color, month_limit, performance_target, benefit,
-            billing_day, statement_amount, sort_order, active
+            billing_day, statement_amount, include_expected_bill, sort_order, active
        from cards where user_id = $1::uuid and id = $2::uuid limit 1`,
     [userId, id],
   );
@@ -2135,11 +2381,16 @@ export async function updateCard(
       ? current.statementAmount
       : clampAmount(input.statementAmount, true);
   const active = input.active == null ? current.active : Boolean(input.active);
+  const includeExpectedBill =
+    input.includeExpectedBill == null
+      ? current.includeExpectedBill
+      : asBool(input.includeExpectedBill);
   try {
     await sql(
       `update cards
           set name = $3, color = $4, month_limit = $5, performance_target = $6,
-              benefit = $7, billing_day = $8, statement_amount = $9, active = $10
+              benefit = $7, billing_day = $8, statement_amount = $9, active = $10,
+              include_expected_bill = $11
         where user_id = $1::uuid and id = $2::uuid`,
       [
         userId,
@@ -2152,6 +2403,7 @@ export async function updateCard(
         billingDay,
         statementAmount,
         active,
+        includeExpectedBill,
       ],
     );
   } catch (error) {

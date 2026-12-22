@@ -31,6 +31,10 @@ export type Transaction = {
   excludedFromBudget: boolean;
   cardId: string | null;
   cardName: string | null;
+  prepaid: boolean;
+  prepaidSource: string;
+  prepaidAt: string | null;
+  installmentMonths: number;
 };
 
 export type CardAccount = {
@@ -42,6 +46,7 @@ export type CardAccount = {
   benefit: string;
   billingDay: number;
   statementAmount: number;
+  includeExpectedBill: boolean;
   sortOrder: number;
   active: boolean;
 };
@@ -64,10 +69,16 @@ export type CardSpend = {
   performanceDailyNeed: number;
   billingDay: number;
   statementAmount: number;
+  includeExpectedBill: boolean;
   dueAmount: number;
+  billingDue: number;
   dueDate: string;
   daysUntilDue: number;
   dueManual: boolean;
+  computedDue: number;
+  prepaidThisMonth: number;
+  prepaidDeduction: number;
+  expectedIncluded: number;
 };
 
 export type Subscription = {
@@ -201,9 +212,11 @@ export type Dashboard = {
   weekReward: number;
   weekResist: number;
   monthExpense: number;
+  expectedBillIncluded: number;
   monthIncome: number;
   monthSalaryIncome: number;
   monthSideIncome: number;
+  monthOtherIncome: number;
   salaryReceived: boolean;
   cardDueTotal: number;
   monthFood: number;
@@ -315,13 +328,17 @@ export const CATEGORY_BADGE: Record<string, { mark: string; bg: string; fg: stri
   생활: { mark: "생", bg: "#E4F3EA", fg: "#2F8A5B" },
   월급: { mark: "월", bg: "#E5F6EE", fg: "#1F9D6A" },
   부업: { mark: "부", bg: "#E5F6EE", fg: "#1F9D6A" },
+  용돈: { mark: "용", bg: "#E5F6EE", fg: "#1F9D6A" },
+  "환급/정산": { mark: "환", bg: "#E5F6EE", fg: "#1F9D6A" },
   기타수입: { mark: "수", bg: "#E5F6EE", fg: "#1F9D6A" },
 };
 
 export const DEFAULT_INCOME_CATEGORIES = [
   { name: "월급", color: "#1f9d6a" },
-  { name: "기타수입", color: "#3d7ea6" },
   { name: "부업", color: "#2f9e6b" },
+  { name: "용돈", color: "#d98a2b" },
+  { name: "환급/정산", color: "#4c8f8a" },
+  { name: "기타수입", color: "#3d7ea6" },
 ];
 
 export const SALARY_CATEGORY_NAME = "월급";

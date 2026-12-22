@@ -8,6 +8,7 @@ import {
   addSavingsGoal,
   addSubscription,
   addTransaction,
+  bulkUpdateTransactions,
   closeDay,
   deleteCard,
   deleteCategory,
@@ -62,6 +63,8 @@ export async function POST(request: Request) {
       await updateTransaction(viewer.sub, body);
     } else if (action === "delete_tx") {
       await deleteTransaction(viewer.sub, String(body.id ?? ""));
+    } else if (action === "bulk_update_tx") {
+      await bulkUpdateTransactions(viewer.sub, body);
     } else if (action === "update_settings") {
       await updateSettings(viewer.sub, body);
     } else if (action === "add_category") {
