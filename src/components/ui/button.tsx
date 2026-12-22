@@ -3,12 +3,12 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-xl border border-transparent bg-clip-padding text-sm font-semibold whitespace-nowrap tracking-tight transition-[background-color,box-shadow,transform,opacity,color] duration-160 ease-out outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 active:not-aria-[haspopup]:scale-[0.985] disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-xl border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap tracking-tight transition-[background-color,box-shadow,transform,opacity,color] duration-160 ease-out outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 active:not-aria-[haspopup]:scale-[0.985] disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(25,31,40,0.06),0_2px_6px_rgba(31,157,106,0.22)] hover:bg-[#178556] hover:shadow-[0_1px_2px_rgba(25,31,40,0.05),0_3px_10px_rgba(31,157,106,0.28)] active:shadow-[0_1px_2px_rgba(25,31,40,0.04)]",
+          "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(25,31,40,0.06),0_2px_6px_rgba(45,184,126,0.20)] hover:bg-[#24A06D] hover:shadow-[0_1px_2px_rgba(25,31,40,0.05),0_3px_10px_rgba(45,184,126,0.26)] active:shadow-[0_1px_2px_rgba(25,31,40,0.04)]",
         outline:
           "border-border/80 bg-white text-foreground shadow-[0_1px_2px_rgba(25,31,40,0.03)] hover:bg-[#F4F5F7] hover:text-foreground aria-expanded:bg-[#F4F5F7]",
         secondary:

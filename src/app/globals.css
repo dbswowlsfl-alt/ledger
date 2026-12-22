@@ -37,7 +37,7 @@
   --foreground: #191f28;
   --card: #ffffff;
   --card-foreground: #191f28;
-  --primary: #1f9d6a;
+  --primary: #2db87e;
   --primary-foreground: #ffffff;
   --secondary: #f4f5f7;
   --secondary-foreground: #191f28;
@@ -48,11 +48,11 @@
   --destructive: #f04452;
   --border: #e5e8eb;
   --input: #e5e8eb;
-  --ring: #1f9d6a;
+  --ring: #2db87e;
   --radius: 0.875rem;
 
-  --ledger-green: #1f9d6a;
-  --ledger-green-press: #178556;
+  --ledger-green: #2db87e;
+  --ledger-green-press: #24a06d;
   --ledger-green-soft: #e5f6ee;
   --ledger-green-wash: #f3fbf7;
   --ledger-ink: #191f28;
@@ -64,7 +64,7 @@
   --ledger-gray-50: #f7f8fa;
   --ledger-shadow-sm: 0 1px 2px rgba(25, 31, 40, 0.04);
   --ledger-shadow-btn: 0 1px 2px rgba(25, 31, 40, 0.06),
-    0 2px 6px rgba(31, 157, 106, 0.22);
+    0 2px 6px rgba(45, 184, 126, 0.20);
   --ledger-shadow-panel: 0 8px 28px rgba(25, 31, 40, 0.08),
     0 1px 2px rgba(25, 31, 40, 0.04);
   --ledger-scrollbar-thumb: rgba(176, 184, 193, 0.55);
@@ -146,7 +146,7 @@
       BlinkMacSystemFont,
       system-ui,
       sans-serif;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
     word-break: keep-all;
     overflow-wrap: break-word;
     font-variant-numeric: tabular-nums;

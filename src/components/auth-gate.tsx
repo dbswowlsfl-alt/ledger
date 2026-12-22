@@ -106,10 +106,10 @@ export function AuthGate({
       )}
     >
       <div className="w-full max-w-[360px] rounded-[28px] bg-white px-6 py-8 shadow-[0_8px_28px_rgba(25,31,40,0.08)] ring-1 ring-black/[0.03] dark:bg-[#171A21]">
-        <p className="text-[26px] font-extrabold tracking-tight text-[#191F28] dark:text-[#F2F4F6]">
+        <p className="text-[26px] font-bold tracking-tight text-[#191F28] dark:text-[#F2F4F6]">
           COTD
         </p>
-        <p className="mt-1 text-[12px] font-medium tracking-tight text-[#8B95A1]">
+        <p className="mt-1 text-[12px] font-normal tracking-tight text-[#8B95A1]">
           Consumption of the Day
         </p>
         <p className="mt-2 text-[14px] leading-relaxed text-[#4E5968] dark:text-[#C9CDD2]">
@@ -126,7 +126,7 @@ export function AuthGate({
               setError(null);
             }}
             className={cn(
-              "rounded-xl py-2 text-[13px] font-semibold",
+              "rounded-xl py-2 text-[13px] font-medium",
               mode === "login"
                 ? "bg-white text-[#191F28] shadow-sm dark:bg-[#171A21] dark:text-[#F2F4F6]"
                 : "text-[#8B95A1]",
@@ -141,7 +141,7 @@ export function AuthGate({
               setError(null);
             }}
             className={cn(
-              "rounded-xl py-2 text-[13px] font-semibold",
+              "rounded-xl py-2 text-[13px] font-medium",
               mode === "register"
                 ? "bg-white text-[#191F28] shadow-sm dark:bg-[#171A21] dark:text-[#F2F4F6]"
                 : "text-[#8B95A1]",
@@ -184,7 +184,7 @@ export function AuthGate({
           <Button
             type="submit"
             disabled={busy}
-            className="h-12 w-full rounded-2xl bg-[#1F9D6A] text-[15px] font-bold text-white hover:bg-[#178556]"
+            className="h-12 w-full rounded-2xl bg-[#2DB87E] text-[15px] font-semibold text-white hover:bg-[#24A06D]"
           >
             {busy ? (
               <Loader2 className="size-4 animate-spin" />
