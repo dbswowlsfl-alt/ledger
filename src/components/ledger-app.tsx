@@ -37,6 +37,7 @@ import {
   parseWonInput,
   toManWonInput,
 } from "@/lib/money";
+import { CARD_BENEFIT_MAX_LENGTH, splitBenefitTags } from "@/lib/benefit-tags";
 import { parseCardSmsForLedger } from "@/lib/card-sms";
 import { fileToCheerPhotoDataUrl } from "@/lib/photo";
 import {
@@ -1182,6 +1183,40 @@ function CategoryBadge({ name, small }: { name: string; small?: boolean }) {
   );
 }
 
+const BENEFIT_CHIP_TONES = [
+  "bg-[#E7F5EE] text-[#1B7F5B] dark:bg-[#163528] dark:text-[#8EE0B8]",
+  "bg-[#E9F2FC] text-[#2C6BA8] dark:bg-[#16283D] dark:text-[#98C5F3]",
+  "bg-[#FFF3E2] text-[#A96518] dark:bg-[#3A2C18] dark:text-[#F0BC7B]",
+  "bg-[#F2ECFB] text-[#6C4CA8] dark:bg-[#2A213D] dark:text-[#C9B2F3]",
+  "bg-[#FDECF0] text-[#B34260] dark:bg-[#3B2029] dark:text-[#F2A2B5]",
+] as const;
+
+function BenefitTags({
+  benefit,
+  className,
+}: {
+  benefit: string | null | undefined;
+  className?: string;
+}) {
+  const tags = splitBenefitTags(benefit);
+  if (tags.length === 0) return null;
+  return (
+    <span className={cn("flex flex-wrap gap-1.5", className)}>
+      {tags.map((tag, index) => (
+        <span
+          key={`${index}-${tag}`}
+          className={cn(
+            "inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-[11px] leading-[1.3] font-semibold",
+            BENEFIT_CHIP_TONES[index % BENEFIT_CHIP_TONES.length],
+          )}
+        >
+          {tag}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function LimitRow({ item, hide }: { item: CategorySpend; hide: boolean }) {
   const width = Math.min(100, Math.round(item.ratio * 100));
   return (
@@ -1550,9 +1585,7 @@ function CardSpendRow({ card, hide }: { card: CardSpend; hide: boolean }) {
           {card.daysUntilDue === 0 ? " · 오늘" : ` · ${card.daysUntilDue}일 뒤`}
         </p>
       ) : null}
-      {card.benefit ? (
-        <p className="truncate text-[12px] text-[#4E5968] dark:text-[#C5CDD6]">{card.benefit}</p>
-      ) : null}
+      <BenefitTags benefit={card.benefit} className="mt-0.5" />
     </div>
   );
 }
@@ -1980,6 +2013,7 @@ function GoalsPane({
                       {formatRatio(card.performanceRatio)}
                     </p>
                   ) : null}
+                  <BenefitTags benefit={card.benefit} className="mt-1.5" />
                 </button>
               );
             })}
@@ -2664,6 +2698,7 @@ function TodayTab({
   const activeExcluded = activeItems.filter((item) => item.excludedFromBudget).length;
   const activeName = activeSpend?.name ?? activeCard?.name ?? "카드";
   const activeColor = activeSpend?.color ?? activeCard?.color ?? "#1F9D6A";
+  const activeBenefit = activeSpend?.benefit ?? activeCard?.benefit ?? "";
   const activeTotal = activeSpend
     ? activeSpend.spent
     : activeItems
@@ -2921,6 +2956,9 @@ function TodayTab({
                   상세/편집
                 </button>
               </div>
+              {activeBenefit ? (
+                <BenefitTags benefit={activeBenefit} className="mt-2" />
+              ) : null}
               {activeSpend && activeSpend.performanceTarget > 0 ? (
                 <p
                   className={cn(
@@ -3549,11 +3587,7 @@ function SettingsTab({
                       {card.billingDay > 0 ? ` · ${card.billingDay}일 결제` : ""}
                       {spend ? ` · 이번 달 ${money(spend.spent, hide)}` : ""}
                     </span>
-                    {card.benefit ? (
-                      <span className="mt-0.5 block truncate text-[11px] text-[#8B95A1]">
-                        {card.benefit}
-                      </span>
-                    ) : null}
+                    <BenefitTags benefit={card.benefit} className="mt-1.5" />
                   </span>
                   <span className="shrink-0 text-[12px] font-semibold text-[#1F9D6A]">편집</span>
                 </button>
@@ -3712,7 +3746,7 @@ function CardSheet({
 
   return (
     <AnimatedModal open={open} onClose={onClose} ariaLabel={card ? card.name : "카드 추가"}>
-      <div className="space-y-3 p-5">
+      <div className="max-h-[84vh] space-y-3 overflow-y-auto p-5">
         <div className="flex items-center justify-between">
           <p className="text-[16px] font-bold">{card ? card.name : "카드 추가"}</p>
           <button type="button" onClick={onClose} className="text-[#8B95A1]">
@@ -3775,11 +3809,19 @@ function CardSheet({
           </Field>
         </div>
         <Field label="혜택">
-          <Input
-            value={benefit}
-            onChange={(e) => setBenefit(e.target.value)}
-            placeholder="예: 카페 10%"
-          />
+          <div>
+            <textarea
+              value={benefit}
+              onChange={(e) => setBenefit(e.target.value)}
+              rows={3}
+              maxLength={CARD_BENEFIT_MAX_LENGTH}
+              placeholder="예: 멤버십 50% (네이버플러스·쿠팡와우) / 간편결제 10% (카카오·네이버)"
+              className="min-h-[84px] w-full resize-none rounded-2xl border border-[#E5E8EB] bg-white px-3.5 py-2.5 text-[14px] leading-5 font-medium tracking-tight text-[#191F28] shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] transition-[border-color,box-shadow,background-color] outline-none placeholder:font-normal placeholder:text-[#B0B8C1] focus-visible:border-[#1F9D6A] focus-visible:ring-3 focus-visible:ring-[#1F9D6A]/15 dark:border-[#2A303C] dark:bg-[#171A21] dark:text-[#F2F4F6] dark:placeholder:text-[#6B7684] dark:focus-visible:border-[#3DBE86] dark:focus-visible:ring-[#3DBE86]/20"
+            />
+            <p className="mt-1 text-right text-[10.5px] text-[#8B95A1] tabular-nums">
+              {benefit.length}/{CARD_BENEFIT_MAX_LENGTH}
+            </p>
+          </div>
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="결제일">

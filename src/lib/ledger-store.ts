@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { accountIdFromSub } from "@/lib/account-store";
+import { CARD_BENEFIT_MAX_LENGTH } from "@/lib/benefit-tags";
 import { sql } from "@/lib/db";
 import {
   DEFAULT_EXPENSE_CATEGORIES,
@@ -2048,7 +2049,7 @@ export async function addCard(
     input.performanceTarget == null
       ? 0
       : clampAmount(input.performanceTarget, true);
-  const benefit = clampOptionalName(input.benefit, 40, "혜택");
+  const benefit = clampOptionalName(input.benefit, CARD_BENEFIT_MAX_LENGTH, "혜택");
   const billingDay = Math.max(0, Math.min(28, asInt(input.billingDay, 0)));
   const statementAmount =
     input.statementAmount == null ? 0 : clampAmount(input.statementAmount, true);
@@ -2124,7 +2125,7 @@ export async function updateCard(
   const benefit =
     input.benefit == null
       ? current.benefit
-      : clampOptionalName(input.benefit, 40, "혜택");
+      : clampOptionalName(input.benefit, CARD_BENEFIT_MAX_LENGTH, "혜택");
   const billingDay =
     input.billingDay == null
       ? current.billingDay
