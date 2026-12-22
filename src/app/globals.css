@@ -134,6 +134,11 @@
     letter-spacing: -0.01em;
     word-break: keep-all;
     overflow-wrap: break-word;
+    font-variant-numeric: tabular-nums;
+  }
+  input,
+  textarea {
+    font-variant-numeric: tabular-nums;
   }
   ::selection {
     background: color-mix(in srgb, var(--ledger-green) 18%, white);
@@ -184,6 +189,20 @@ html {
 }
 .ledger-zoom {
   animation: ledger-zoom 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ledger-toast {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.ledger-toast {
+  animation: ledger-toast 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (display-mode: borderless),
