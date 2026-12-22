@@ -366,35 +366,39 @@ export function LedgerApp() {
                       <Pin className="size-4" />
                     </Button>
                   ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="text-[#B0B8C1]"
-                    onClick={() => {
-                      setOpen(false);
-                      notifyDesktopCollapsed(true);
-                    }}
-                    aria-label="접기"
-                  >
-                    <Minus />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="text-[#B0B8C1]"
-                    onClick={() => {
-                      if (framed) window.close();
-                      else {
-                        setOpen(false);
-                        notifyDesktopCollapsed(true);
-                      }
-                    }}
-                    aria-label="닫기"
-                  >
-                    <X />
-                  </Button>
+                  {framed ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-[#B0B8C1]"
+                        onClick={() => {
+                          setOpen(false);
+                          notifyDesktopCollapsed(true);
+                        }}
+                        aria-label="접기"
+                      >
+                        <Minus />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-[#B0B8C1]"
+                        onClick={() => {
+                          if (framed) window.close();
+                          else {
+                            setOpen(false);
+                            notifyDesktopCollapsed(true);
+                          }
+                        }}
+                        aria-label="닫기"
+                      >
+                        <X />
+                      </Button>
+                    </>
+                  ) : null}
                 </div>
               </div>
             </header>
@@ -405,7 +409,7 @@ export function LedgerApp() {
               </div>
             ) : null}
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-16">
               {!dash ? (
                 <p className="py-10 text-center text-[13px] text-[#8B95A1]">불러오는 중</p>
               ) : tab === "today" ? (
@@ -455,12 +459,6 @@ export function LedgerApp() {
                   hide={hide}
                   viewDate={viewDate}
                   onPick={setViewDate}
-                  onAdd={() => {
-                    setTxCardId(null);
-                    setTxEdit(null);
-                    setTxIncomeName(null);
-                    setTxOpen(true);
-                  }}
                   onEdit={(item) => {
                     setTxEdit(item);
                     setTxCardId(item.cardId);
@@ -1028,6 +1026,42 @@ function CheckRow({
         )}
       >
         {done ? "완료" : "확인"}
+      </span>
+    </button>
+  );
+}
+
+function ToggleSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="group flex w-full items-center justify-between gap-3 rounded-xl text-left text-[14px] font-medium outline-none"
+    >
+      <span>{label}</span>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-[#1F9D6A]/40 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-[#3DBE86]/40 dark:group-focus-visible:ring-offset-[#171A21]",
+          checked ? "bg-[#1F9D6A] dark:bg-[#3DBE86]" : "bg-[#D7DCE1] dark:bg-[#3A414D]",
+        )}
+      >
+        <span
+          className={cn(
+            "inline-block size-5 rounded-full bg-white shadow-sm transition-transform duration-200",
+            checked ? "translate-x-[22px]" : "translate-x-0.5",
+          )}
+        />
       </span>
     </button>
   );
@@ -1670,6 +1704,7 @@ function MonthFlow({
   onOpenCalendar: () => void;
 }) {
   const delta = dash.monthExpense - dash.prevMonthSamePeriodExpense;
+  const hasMonthExpense = dash.monthItems.some((item) => item.type === "expense");
   const compareText =
     delta === 0
       ? "지난달과 같아요"
@@ -1680,7 +1715,7 @@ function MonthFlow({
     {
       label: "지난달 같은 기간",
       value: compareText,
-      hint: `지난달 ${money(dash.prevMonthSamePeriodExpense, hide)}`,
+      hint: `지난달 ${money(dash.prevMonthSamePeriodExpense, hide)} · 이번 달 ${money(dash.monthExpense, hide)}`,
       tone: delta > 0 ? "text-[#F04452]" : "text-[#1F9D6A]",
     },
     {
@@ -1724,10 +1759,17 @@ function MonthFlow({
             <p className="text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
               무지출 데이
             </p>
-            <p className="text-[12px] text-[#8B95A1]">달력에서 보기</p>
+            <p className="text-[12px] text-[#8B95A1]">
+              {hasMonthExpense ? "달력에서 보기" : "지출을 기록하면 집계됩니다"}
+            </p>
           </div>
-          <p className="shrink-0 text-[15px] font-extrabold text-[#1F9D6A]">
-            {dash.noSpendDays}일
+          <p
+            className={cn(
+              "shrink-0 text-[15px] font-extrabold",
+              hasMonthExpense ? "text-[#1F9D6A]" : "text-[#8B95A1]",
+            )}
+          >
+            {hasMonthExpense ? `${dash.noSpendDays}일` : "—"}
           </p>
         </button>
       </div>
@@ -1823,14 +1865,14 @@ function QuickAdd({
         placeholder="금액"
         inputMode="numeric"
       />
-      <div className="mt-2 flex flex-wrap gap-1.5">
+      <div className="mt-2 grid grid-cols-3 gap-1.5">
         {expenseCats.map((c) => (
           <button
             key={c.id}
             type="button"
             onClick={() => setCategoryId(c.id)}
             className={cn(
-              "flex items-center gap-1.5 rounded-full px-2 py-1 text-[12px] font-semibold",
+              "flex h-8 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-semibold",
               categoryId === c.id
                 ? "bg-[#191F28] text-white"
                 : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1C212B] dark:text-[#C5CDD6]",
@@ -2076,7 +2118,6 @@ function CalendarTab({
   hide,
   viewDate,
   onPick,
-  onAdd,
   onEdit,
   onDelete,
 }: {
@@ -2084,7 +2125,6 @@ function CalendarTab({
   hide: boolean;
   viewDate: string;
   onPick: (date: string) => void;
-  onAdd: () => void;
   onEdit: (item: Transaction) => void;
   onDelete: (id: string) => void;
 }) {
@@ -2151,15 +2191,18 @@ function CalendarTab({
               type="button"
               onClick={() => onPick(date)}
               className={cn(
-                "flex min-h-[58px] flex-col items-center rounded-xl px-0.5 py-1",
-                selected ? "bg-[#E5F6EE]" : "hover:bg-[#F7F8FA]",
+                "flex min-h-[58px] flex-col items-center rounded-xl px-0.5 py-1 hover:bg-[#F7F8FA]",
                 info?.overLimit ? "ring-1 ring-[#F04452]/40" : "",
               )}
             >
               <span
                 className={cn(
-                  "text-[12px] font-semibold",
-                  weekdayIndex(date) === 0 ? "text-[#F04452]" : "text-[#191F28] dark:text-[#F2F4F6]",
+                  "grid size-6 place-items-center rounded-full text-[12px] font-semibold",
+                  selected
+                    ? "bg-[#1F9D6A] text-white dark:bg-[#3DBE86]"
+                    : weekdayIndex(date) === 0
+                      ? "text-[#F04452]"
+                      : "text-[#191F28] dark:text-[#F2F4F6]",
                 )}
               >
                 {Number(date.slice(8))}
@@ -2185,16 +2228,7 @@ function CalendarTab({
       </div>
       <p className="text-[11px] text-[#8B95A1]">초록 월급 · 파랑 카드 결제 · 주황 고정비·구독</p>
       <Card>
-        <div className="mb-2 flex items-center justify-between">
-          <p className="text-[14px] font-bold">{formatKoreanDate(viewDate)}</p>
-          <Button
-            type="button"
-            className="h-8 rounded-xl bg-[#1F9D6A] px-3 text-white hover:bg-[#178556]"
-            onClick={onAdd}
-          >
-            기록
-          </Button>
-        </div>
+        <p className="mb-2 text-[14px] font-bold">{formatKoreanDate(viewDate)}</p>
         {byDate.get(viewDate)?.payday ? (
           <p className="mb-2 text-[12px] font-semibold text-[#1F9D6A]">
             월급날 · 예정 {money(dash.settings.salaryAmount, hide)}
@@ -2325,27 +2359,6 @@ function StatsTab({
           <p className="mt-1 text-[15px] font-bold">{money(dash.cardDueTotal, hide)}</p>
         </Card>
       </div>
-      <Card>
-        <p className="text-[12px] text-[#8B95A1]">지난달 같은 기간</p>
-        <p
-          className={cn(
-            "mt-1 text-[18px] font-bold",
-            dash.monthExpense - dash.prevMonthSamePeriodExpense > 0
-              ? "text-[#F04452]"
-              : "text-[#1F9D6A]",
-          )}
-        >
-          {dash.monthExpense === dash.prevMonthSamePeriodExpense
-            ? "지난달과 같아요"
-            : dash.monthExpense < dash.prevMonthSamePeriodExpense
-              ? `${money(dash.prevMonthSamePeriodExpense - dash.monthExpense, hide)} 덜 썼어요`
-              : `${money(dash.monthExpense - dash.prevMonthSamePeriodExpense, hide)} 더 썼어요`}
-        </p>
-        <p className="mt-1 text-[12px] text-[#8B95A1]">
-          지난달 {money(dash.prevMonthSamePeriodExpense, hide)} · 이번 달{" "}
-          {money(dash.monthExpense, hide)}
-        </p>
-      </Card>
       <Card>
         <p className="text-[12px] text-[#8B95A1]">지난주 대비</p>
         <p
@@ -2484,6 +2497,7 @@ function SettingsTab({
   onSave: (body: Record<string, unknown>) => void;
   onLogout: () => void;
 }) {
+  const [minimizeToTray, setMinimizeToTray] = useState(isMinimizeToTrayEnabled);
   return (
     <div className="space-y-3">
       <Card>
@@ -2515,31 +2529,25 @@ function SettingsTab({
         </div>
       </Card>
       <Card>
-        <label className="flex items-center justify-between text-[14px] font-medium">
-          금액 숨기기
-          <input
-            type="checkbox"
+        <div className="space-y-3">
+          <ToggleSwitch
+            label="금액 숨기기"
             checked={dash.settings.hideAmounts}
-            onChange={(e) => onSave({ hideAmounts: e.target.checked })}
+            onChange={(next) => onSave({ hideAmounts: next })}
           />
-        </label>
-        <label className="mt-3 flex items-center justify-between text-[14px] font-medium">
-          다크 모드
-          <input type="checkbox" checked={dark} onChange={(e) => onDark(e.target.checked)} />
-        </label>
-        {isLedgerDesktop() ? (
-          <label className="mt-3 flex items-center justify-between text-[14px] font-medium">
-            닫으면 트레이로
-            <input
-              type="checkbox"
-              defaultChecked={isMinimizeToTrayEnabled()}
-              onChange={(e) => {
-                setMinimizeToTrayEnabled(e.target.checked);
-                notifyDesktopMinimizeToTray(e.target.checked);
+          <ToggleSwitch label="다크 모드" checked={dark} onChange={onDark} />
+          {isLedgerDesktop() ? (
+            <ToggleSwitch
+              label="닫으면 트레이로"
+              checked={minimizeToTray}
+              onChange={(next) => {
+                setMinimizeToTray(next);
+                setMinimizeToTrayEnabled(next);
+                notifyDesktopMinimizeToTray(next);
               }}
             />
-          </label>
-        ) : null}
+          ) : null}
+        </div>
       </Card>
       <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={onLogout}>
         로그아웃
