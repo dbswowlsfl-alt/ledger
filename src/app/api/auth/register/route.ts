@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     );
     await ensureUserDefaults(account.id);
     const sv = await getSessionVersion(account.id);
-    const cookie = mintSessionCookie({
+    const cookie = await mintSessionCookie({
       sub: accountSub(account.id),
       name: account.displayName,
       sv,
@@ -52,12 +52,13 @@ export async function POST(request: Request) {
       },
     );
   } catch (error) {
-    const message =
-      error instanceof Error && error.message === "SESSION_SECRET_required"
-        ? "SESSION_SECRET이 필요합니다. 게시 설정을 확인해 주세요."
-        : error instanceof Error
-          ? error.message
-          : "가입에 실패했습니다.";
-    return jsonError(message, message.includes("SESSION_SECRET") ? 503 : 400);
+    const secretMissing =
+      error instanceof Error && error.message === "SESSION_SECRET_required";
+    const message = secretMissing
+      ? "로그인 세션을 준비하지 못했습니다. 잠시 뒤 다시 시도해 주세요."
+      : error instanceof Error
+        ? error.message
+        : "가입에 실패했습니다.";
+    return jsonError(message, secretMissing ? 503 : 400);
   }
 }

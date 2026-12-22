@@ -1,10 +1,13 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { sql } from "@/lib/db";
 
 const COOKIE = "ledger_session";
 const MAX_AGE_SEC = 60 * 60 * 24 * 30;
+const SECRET_NAME = "session";
 
 const globalForSession = globalThis as typeof globalThis & {
-  __ledgerDevSessionSecret?: string;
+  __ledgerSessionSecret?: string;
+  __ledgerSessionSecretLoad?: Promise<string>;
 };
 
 export type AppSession = {
@@ -20,14 +23,45 @@ function isPublishedHost(): boolean {
   );
 }
 
-export function sessionSecret(): string {
+async function loadOrCreatePersistedSecret(): Promise<string> {
+  const existing = await sql<{ value: string }>(
+    `select value from app_secrets where name = $1 limit 1`,
+    [SECRET_NAME],
+  );
+  const current = existing[0]?.value?.trim();
+  if (current) return current;
+
+  const generated = randomBytes(32).toString("hex");
+  await sql(
+    `insert into app_secrets (name, value) values ($1, $2)
+     on conflict (name) do nothing`,
+    [SECRET_NAME, generated],
+  );
+  const stored = await sql<{ value: string }>(
+    `select value from app_secrets where name = $1 limit 1`,
+    [SECRET_NAME],
+  );
+  const value = stored[0]?.value?.trim();
+  if (!value) throw new Error("SESSION_SECRET_required");
+  return value;
+}
+
+export async function sessionSecret(): Promise<string> {
   const fromEnv = process.env.SESSION_SECRET?.trim();
   if (fromEnv) return fromEnv;
-  if (isPublishedHost() || process.env.NODE_ENV === "production") {
-    throw new Error("SESSION_SECRET_required");
+  if (globalForSession.__ledgerSessionSecret) {
+    return globalForSession.__ledgerSessionSecret;
   }
-  globalForSession.__ledgerDevSessionSecret ??= randomBytes(32).toString("hex");
-  return globalForSession.__ledgerDevSessionSecret;
+  globalForSession.__ledgerSessionSecretLoad ??= loadOrCreatePersistedSecret()
+    .then((value) => {
+      globalForSession.__ledgerSessionSecret = value;
+      return value;
+    })
+    .catch((error: unknown) => {
+      globalForSession.__ledgerSessionSecretLoad = undefined;
+      throw error;
+    });
+  return globalForSession.__ledgerSessionSecretLoad;
 }
 
 function b64url(buf: Buffer | string): string {
@@ -44,22 +78,22 @@ function fromB64url(s: string): Buffer {
   return Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/") + pad, "base64");
 }
 
-function sign(payloadB64: string): string {
+async function sign(payloadB64: string): Promise<string> {
   return b64url(
-    createHmac("sha256", sessionSecret()).update(payloadB64).digest(),
+    createHmac("sha256", await sessionSecret()).update(payloadB64).digest(),
   );
 }
 
-export function mintSessionCookie(
+export async function mintSessionCookie(
   session: Omit<AppSession, "exp"> & { sv: number },
-): string {
+): Promise<string> {
   const body: AppSession = {
     ...session,
     exp: Math.floor(Date.now() / 1000) + MAX_AGE_SEC,
     sv: Math.floor(session.sv),
   };
   const payload = b64url(JSON.stringify(body));
-  const token = `${payload}.${sign(payload)}`;
+  const token = `${payload}.${await sign(payload)}`;
   const secure = isPublishedHost() || process.env.NODE_ENV === "production";
   return [
     `${COOKIE}=${token}`,
@@ -77,14 +111,16 @@ export function clearSessionCookie(): string {
   return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-export function readSessionFromRequest(request: Request): AppSession | null {
+export async function readSessionFromRequest(
+  request: Request,
+): Promise<AppSession | null> {
   const raw = request.headers.get("cookie") ?? "";
   const match = raw.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
   if (!match?.[1]) return null;
   try {
     const [payload, sig] = match[1].split(".");
     if (!payload || !sig) return null;
-    const expected = sign(payload);
+    const expected = await sign(payload);
     const a = Buffer.from(sig);
     const b = Buffer.from(expected);
     if (a.length !== b.length || !timingSafeEqual(a, b)) return null;

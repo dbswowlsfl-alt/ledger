@@ -7,7 +7,7 @@ import { jsonOk } from "@/lib/api-auth";
 import { readSessionFromRequest } from "@/lib/session";
 
 export async function GET(request: Request) {
-  const session = readSessionFromRequest(request);
+  const session = await readSessionFromRequest(request);
   if (!session || !(await isSessionVersionValid(session))) {
     return jsonOk({ authenticated: false });
   }

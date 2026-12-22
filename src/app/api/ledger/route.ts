@@ -50,8 +50,10 @@ export async function POST(request: Request) {
   const date = typeof body.date === "string" ? body.date : undefined;
 
   try {
+    let createdId: string | undefined;
     if (action === "add_tx") {
-      await addTransaction(viewer.sub, body);
+      const created = await addTransaction(viewer.sub, body);
+      createdId = created.id;
     } else if (action === "update_tx") {
       await updateTransaction(viewer.sub, body);
     } else if (action === "delete_tx") {
@@ -100,7 +102,8 @@ export async function POST(request: Request) {
       return jsonError("알 수 없는 요청입니다.");
     }
     const data = await getDashboard(viewer.sub, date);
-    return jsonOk(data);
+    // 새로 만든 기록 id를 함께 돌려줘 바로 기록 토스트의 "되돌리기"가 기존 삭제 API를 쓸 수 있게 한다.
+    return jsonOk(createdId ? { ...data, createdId } : data);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "저장하지 못했습니다.";
