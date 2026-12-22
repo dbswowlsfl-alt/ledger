@@ -1,19 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   CalendarDays,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Heart,
+  ImagePlus,
   Minus,
+  Moon,
   Pin,
   Plus,
+  RefreshCw,
   Search,
   Settings,
+  Sparkles,
   SunMedium,
+  Trash2,
   X,
 } from "lucide-react";
 import { AnimatedModal } from "@/components/animated-modal";
@@ -31,6 +38,13 @@ import {
   toManWonInput,
 } from "@/lib/money";
 import { parseCardSmsForLedger } from "@/lib/card-sms";
+import { fileToCheerPhotoDataUrl } from "@/lib/photo";
+import {
+  MAX_CHEER_PHOTO_DATA_URL_LENGTH,
+  MAX_CHEER_PHOTOS,
+  cheerForSpend,
+  summarizeDay,
+} from "@/lib/recap";
 import {
   isLedgerDesktop,
   isLedgerPopupMode,
@@ -63,6 +77,7 @@ import {
   addDaysKey,
   calendarGrid,
   daysInclusive,
+  formatClockKst,
   formatKoreanDate,
   formatKoreanDateShort,
   monthKeyLabel,
@@ -227,6 +242,7 @@ export function LedgerApp() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [authed, setAuthed] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
 
   const hide = dash?.settings.hideAmounts ?? false;
 
@@ -539,6 +555,9 @@ export function LedgerApp() {
                   onOpenBills={() => setBillsOpen(true)}
                   onQuickAdd={(body) => run(() => postLedger(body, viewDate))}
                   onQuickSaved={showToast}
+                  onOpenRecap={() => setRecapOpen(true)}
+                  onRecapAction={(body) => run(() => postLedger(body, viewDate))}
+                  onToast={showToast}
                 />
               ) : tab === "calendar" ? (
                 <CalendarTab
@@ -577,6 +596,21 @@ export function LedgerApp() {
                   }
                   onOpenCard={(id) => setCardSheet(id)}
                   onAddCard={() => setCardSheet("new")}
+                  onAddPhoto={async (dataUrl) => {
+                    const next = await run(() =>
+                      postLedger({ action: "add_cheer_photo", dataUrl }, viewDate),
+                    );
+                    if (next) showToast("응원 사진을 추가했어요");
+                    return next;
+                  }}
+                  onDeletePhoto={async (id) => {
+                    const next = await run(() =>
+                      postLedger({ action: "delete_cheer_photo", id }, viewDate),
+                    );
+                    if (next) showToast("사진을 삭제했어요");
+                    return next;
+                  }}
+                  onPhotoError={(message) => setError(message)}
                   onLogout={async () => {
                     await fetch("/api/auth/logout", { method: "POST" });
                     window.location.reload();
@@ -807,6 +841,14 @@ export function LedgerApp() {
                     );
                     setResistOpen(false);
                   }}
+                />
+                <RecapModal
+                  open={recapOpen}
+                  dash={dash}
+                  hide={hide}
+                  onClose={() => setRecapOpen(false)}
+                  onAction={(body) => run(() => postLedger(body, viewDate))}
+                  onToast={showToast}
                 />
               </>
             ) : null}
@@ -2570,6 +2612,9 @@ function TodayTab({
   onOpenBills,
   onQuickAdd,
   onQuickSaved,
+  onOpenRecap,
+  onRecapAction,
+  onToast,
 }: {
   dash: Dashboard;
   hide: boolean;
@@ -2580,6 +2625,9 @@ function TodayTab({
   onEdit: (item: Transaction) => void;
   onQuickAdd: (body: Record<string, unknown>) => Promise<PostResult | null>;
   onQuickSaved: (message: string, undoId?: string) => void;
+  onOpenRecap: () => void;
+  onRecapAction: (body: Record<string, unknown>) => Promise<PostResult | null>;
+  onToast: (message: string) => void;
   onAddSalary: () => void;
   onAddSide: () => void;
   onOpenCardSettings: (id: string) => void;
@@ -2923,6 +2971,44 @@ function TodayTab({
             emptyTitle="오늘은 아직 기록이 없어요"
             emptyHint="위 '바로 기록'에서 첫 지출을 가볍게 남겨 보세요."
           />
+
+          {dash.todayRecap.closed ? (
+            <div className="flex items-center gap-2 rounded-2xl bg-[#E5F6EE]/60 px-4 py-2.5 dark:bg-[#163528]/60">
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                onClick={onOpenRecap}
+              >
+                <CheckCircle2 className="size-4 shrink-0 text-[#1F9D6A]" />
+                <span className="truncate text-[13px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
+                  오늘 마감 완료
+                  {dash.todayRecap.closedAt
+                    ? ` · ${formatClockKst(dash.todayRecap.closedAt)}`
+                    : ""}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="shrink-0 text-[12px] font-semibold text-[#8B95A1]"
+                onClick={() => {
+                  void onRecapAction({ action: "reopen_day" }).then((next) => {
+                    if (next) onToast("마감을 해제했어요");
+                  });
+                }}
+              >
+                마감 해제
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1F9D6A] text-[14px] font-bold text-white shadow-[var(--ledger-shadow-btn)] transition-colors hover:bg-[#178556]"
+              onClick={onOpenRecap}
+            >
+              <Moon className="size-4" />
+              오늘 소비 마감하기
+            </button>
+          )}
         </>
       )}
     </div>
@@ -3333,6 +3419,9 @@ function SettingsTab({
   onSave,
   onOpenCard,
   onAddCard,
+  onAddPhoto,
+  onDeletePhoto,
+  onPhotoError,
   onLogout,
 }: {
   dash: Dashboard;
@@ -3342,10 +3431,46 @@ function SettingsTab({
   onSave: (body: Record<string, unknown>) => void;
   onOpenCard: (id: string) => void;
   onAddCard: () => void;
+  onAddPhoto: (dataUrl: string) => Promise<PostResult | null>;
+  onDeletePhoto: (id: string) => Promise<PostResult | null>;
+  onPhotoError: (message: string) => void;
   onLogout: () => void;
 }) {
   const [minimizeToTray, setMinimizeToTray] = useState(isMinimizeToTrayEnabled);
+  const [uploading, setUploading] = useState(false);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cards = dash.cards ?? [];
+  const photos = dash.cheerPhotos ?? [];
+
+  async function handlePhotoFile(file: File | undefined) {
+    if (!file || uploading) return;
+    if (photos.length >= MAX_CHEER_PHOTOS) {
+      onPhotoError("응원 사진은 10장까지 보관할 수 있습니다.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const dataUrl = await fileToCheerPhotoDataUrl(file);
+      if (dataUrl.length > MAX_CHEER_PHOTO_DATA_URL_LENGTH) {
+        throw new Error("사진 용량이 너무 큽니다.");
+      }
+      await onAddPhoto(dataUrl);
+    } catch (err) {
+      onPhotoError(err instanceof Error ? err.message : "사진을 추가하지 못했습니다.");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handlePhotoDelete(id: string) {
+    if (deletingPhotoId) return;
+    setDeletingPhotoId(id);
+    await onDeletePhoto(id);
+    setDeletingPhotoId(null);
+  }
+
   return (
     <div className="space-y-3">
       <Card>
@@ -3436,6 +3561,59 @@ function SettingsTab({
             })}
           </div>
         )}
+      </Card>
+
+      <Card>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p className="text-[14px] font-bold">응원 사진</p>
+          <span className="text-[11.5px] font-semibold text-[#8B95A1]">
+            {photos.length}/{MAX_CHEER_PHOTOS}
+          </span>
+        </div>
+        <div className={photos.length > 0 ? "grid grid-cols-3 gap-2" : ""}>
+          {photos.map((photo) => (
+            <div
+              key={photo.id}
+              className="relative aspect-square overflow-hidden rounded-2xl bg-white dark:bg-[#171A21]"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photo.dataUrl}
+                alt="응원 사진"
+                className="h-full w-full object-cover"
+              />
+              <button
+                type="button"
+                aria-label="사진 삭제"
+                disabled={deletingPhotoId === photo.id}
+                className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm disabled:opacity-40"
+                onClick={() => void handlePhotoDelete(photo.id)}
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ))}
+          {photos.length < MAX_CHEER_PHOTOS ? (
+            <label
+              className={cn(
+                "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-[#D8DEE5] bg-white text-[11.5px] font-semibold text-[#8B95A1] dark:border-[#2A303C] dark:bg-[#171A21]",
+                photos.length > 0 ? "aspect-square" : "w-full py-6",
+                uploading && "pointer-events-none opacity-60",
+              )}
+            >
+              <ImagePlus className="size-5" />
+              {uploading ? "추가 중" : "사진 추가"}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                disabled={uploading}
+                onChange={(e) => void handlePhotoFile(e.target.files?.[0])}
+              />
+            </label>
+          ) : null}
+        </div>
       </Card>
 
       <Card>
@@ -4494,6 +4672,242 @@ function ResistModal({
         >
           기록
         </Button>
+      </div>
+    </AnimatedModal>
+  );
+}
+
+function RecapModal({
+  open,
+  dash,
+  hide,
+  onClose,
+  onAction,
+  onToast,
+}: {
+  open: boolean;
+  dash: Dashboard;
+  hide: boolean;
+  onClose: () => void;
+  onAction: (body: Record<string, unknown>) => Promise<PostResult | null>;
+  onToast: (message: string) => void;
+}) {
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [pending, setPending] = useState(false);
+  const photos = dash.cheerPhotos ?? [];
+  const photo = photos.length > 0 ? (photos[photoIndex % photos.length] ?? null) : null;
+  const summary = useMemo(() => summarizeDay(dash.todayItems), [dash.todayItems]);
+  const cheer = cheerForSpend(dash.todayExpense);
+  const closed = dash.todayRecap.closed;
+  const closedClock = dash.todayRecap.closedAt
+    ? formatClockKst(dash.todayRecap.closedAt)
+    : "";
+
+  async function markClosed() {
+    if (pending) return;
+    setPending(true);
+    const next = await onAction({ action: "close_day" });
+    setPending(false);
+    if (next) {
+      onToast("오늘 마감 완료");
+      onClose();
+    }
+  }
+
+  async function reopen() {
+    if (pending) return;
+    setPending(true);
+    const next = await onAction({ action: "reopen_day" });
+    setPending(false);
+    if (next) onToast("마감을 해제했어요");
+  }
+
+  return (
+    <AnimatedModal open={open} onClose={onClose} ariaLabel="오늘의 소비 리캡">
+      <div className="flex min-h-0 flex-col">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-5 pt-5 pb-2">
+          <div className="min-w-0">
+            <p className="text-[17px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
+              오늘의 소비
+            </p>
+            <p className="mt-0.5 text-[11.5px] font-medium text-[#8B95A1]">
+              {formatKoreanDate(dash.today)}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="닫기"
+            className="grid size-8 shrink-0 place-items-center rounded-full text-[#8B95A1] hover:bg-[#F4F5F7] dark:hover:bg-[#1C212B]"
+            onClick={onClose}
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+          <div
+            className={cn(
+              "rounded-2xl bg-gradient-to-br from-[#FFF5F7] via-[#FFF0F5] to-[#FFEBF3] px-4 py-3.5 ring-1 ring-[#FFD6E4]/80",
+              "dark:from-[#2A1A22] dark:via-[#261820] dark:to-[#22141C] dark:ring-[#5C3048]/50",
+            )}
+          >
+            <div className="flex items-center gap-3">
+              <div className="relative w-[112px] shrink-0 pb-3 pr-3">
+                <div className="overflow-hidden rounded-2xl bg-white/70 dark:bg-[#1A1216]/80">
+                  <div className="relative aspect-square">
+                    {photo ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={photo.dataUrl}
+                          alt="응원 사진"
+                          className="size-full rounded-2xl object-cover"
+                        />
+                      </>
+                    ) : (
+                      <div className="grid size-full place-items-center">
+                        <Heart className="size-8 fill-[#FF8BC4] text-[#FF8BC4]" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {photos.length > 1 ? (
+                  <button
+                    type="button"
+                    aria-label="다른 사진"
+                    title="다른 사진 보기"
+                    className="absolute right-0 bottom-0 z-10 grid size-7 place-items-center rounded-full bg-white text-[#8B95A1] shadow-[0_2px_8px_rgba(25,31,40,0.12)] ring-1 ring-black/[0.06] transition-colors hover:text-[#E91E8C] dark:bg-[#252B36] dark:text-[#A3AEB9] dark:ring-white/[0.08] dark:hover:text-[#FF8BC4]"
+                    onClick={() =>
+                      setPhotoIndex((index) => (index + 1) % photos.length)
+                    }
+                  >
+                    <RefreshCw className="size-3.5" />
+                  </button>
+                ) : null}
+              </div>
+              <div className="min-w-0 flex-1 text-center">
+                <p className="text-[13px] leading-snug font-extrabold tracking-tight text-[#E91E8C] dark:text-[#FF8BC4]">
+                  원필이의 오늘 소비 평가
+                </p>
+                {cheer.zeroDay ? (
+                  <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[10.5px] font-bold text-[#E91E8C] ring-1 ring-[#FFD6E4] dark:bg-[#1A1216]/70 dark:text-[#FF8BC4] dark:ring-[#5C3048]/60">
+                    <Sparkles className="size-3" />
+                    무지출 데이 달성!
+                  </span>
+                ) : null}
+                <p className="mt-1.5 text-[20px] leading-tight font-extrabold tracking-tight text-[#191F28] dark:text-[#FCE7F0]">
+                  {cheer.message}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3">
+              <div
+                className="relative h-3 overflow-hidden rounded-full bg-white/90 shadow-inner dark:bg-[#1A1216]/80"
+                aria-hidden
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FF9EC8] via-[#FF6BA9] to-[#F25C9B] transition-[width] duration-500 ease-out"
+                  style={{ width: `${cheer.barPercent}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 rounded-[22px] bg-[#F7F8FA] p-4 dark:bg-[#1C212B]">
+            <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[12.5px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
+                  오늘 총 지출
+                </span>
+                <span className="text-[22px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                  {money(dash.todayExpense, hide)}
+                </span>
+              </div>
+              {summary.excludedCount > 0 ? (
+                <p className="mt-1 text-right text-[11px] font-medium text-[#8B95A1]">
+                  통계 제외 {summary.excludedCount}건 · {money(summary.excludedTotal, hide)}
+                </p>
+              ) : null}
+
+            {summary.categories.length > 0 ? (
+              <ul className="mt-3 space-y-1.5 border-t border-dashed border-[#E5E8EB] pt-2.5 dark:border-[#2A303C]">
+                {summary.categories.map((cat) => (
+                  <li
+                    key={cat.categoryId}
+                    className="flex items-center justify-between gap-2 text-[12.5px]"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ background: cat.color }}
+                      />
+                      <span className="truncate">{cat.name}</span>
+                    </span>
+                    <span className="shrink-0 font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                      {money(cat.amount, hide)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {summary.topExpense ? (
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-[#E5E8EB] pt-2.5 dark:border-[#2A303C]">
+                <span className="flex min-w-0 items-baseline gap-1 text-[12.5px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
+                  <span className="shrink-0">가장 큰 지출</span>
+                  <span className="min-w-0 truncate font-medium text-[#8B95A1]">
+                    {summary.topExpense.categoryName}
+                    {summary.topExpense.memo ? ` · ${summary.topExpense.memo}` : ""}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                  {money(summary.topExpense.amount, hide)}
+                </span>
+              </div>
+            ) : null}
+
+            {dash.budgetActive ? (
+              <p className="mt-3 border-t border-dashed border-[#E5E8EB] pt-2.5 text-[12.5px] font-semibold text-[#4E5968] dark:border-[#2A303C] dark:text-[#C5CDD6]">
+                이번 주 남은 생활비{" "}
+                <span
+                  className={cn(
+                    "font-bold tabular-nums",
+                    dash.weekLivingLeft < 0 ? "tone-text-over" : "tone-text-ok",
+                  )}
+                >
+                  {dash.weekLivingLeft < 0
+                    ? `${money(Math.abs(dash.weekLivingLeft), hide)} 초과`
+                    : money(dash.weekLivingLeft, hide)}
+                </span>
+              </p>
+            ) : null}
+          </div>
+
+          {closed ? (
+            <div className="mt-3 space-y-2">
+              <p className="text-center text-[11.5px] font-semibold text-[#8B95A1]">
+                오늘 마감 완료{closedClock ? ` · ${closedClock}` : ""}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                className="h-11 w-full rounded-xl"
+                onClick={() => void reopen()}
+              >
+                마감 해제
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              disabled={pending}
+              className="mt-3 h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+              onClick={() => void markClosed()}
+            >
+              마감 완료
+            </Button>
+          )}
+        </div>
       </div>
     </AnimatedModal>
   );

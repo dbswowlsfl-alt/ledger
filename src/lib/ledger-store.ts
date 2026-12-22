@@ -12,6 +12,8 @@ import {
   type CardSpend,
   type Category,
   type CategorySpend,
+  type CheerPhoto,
+  type DailyRecap,
   type Dashboard,
   type DiagnosisBar,
   type FixedCost,
@@ -29,6 +31,10 @@ import {
   type TxType,
   type UserSettings,
 } from "@/lib/ledger-types";
+import {
+  MAX_CHEER_PHOTO_DATA_URL_LENGTH,
+  MAX_CHEER_PHOTOS,
+} from "@/lib/recap";
 import {
   addDaysKey,
   budgetMonthRange,
@@ -301,6 +307,16 @@ type SavingsGoalRow = {
   sort_order: number | string;
 };
 
+type CheerPhotoRow = {
+  id: string;
+  data_url: string;
+  created_at: string | Date;
+};
+
+type DailyRecapRow = {
+  closed_at: string | Date;
+};
+
 function mapSettings(row: SettingsRow | undefined): UserSettings {
   const investName = (row?.invest_name ?? DEFAULT_INVEST_NAME).trim();
   return {
@@ -447,6 +463,19 @@ function mapSavingsLog(row: SavingsLogRow): SavingsLog {
     investAmount: Math.max(0, asInt(row.invest_amount, 0)),
     emergencyAmount: Math.max(0, asInt(row.emergency_amount, 0)),
     memo: row.memo ?? "",
+  };
+}
+
+function isoFromDb(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+}
+
+function mapCheerPhoto(row: CheerPhotoRow): CheerPhoto {
+  return {
+    id: row.id,
+    dataUrl: row.data_url,
+    createdAt: isoFromDb(row.created_at),
   };
 }
 
@@ -742,6 +771,31 @@ async function loadSavingsLogs(userId: string): Promise<SavingsLog[]> {
   return rows.map(mapSavingsLog);
 }
 
+async function loadCheerPhotos(userId: string): Promise<CheerPhoto[]> {
+  const rows = await sql<CheerPhotoRow>(
+    `select id::text, data_url, created_at
+       from cheer_photos
+      where user_id = $1::uuid
+      order by sort_order, created_at`,
+    [userId],
+  );
+  return rows.map(mapCheerPhoto);
+}
+
+async function loadDailyRecap(userId: string, date: string): Promise<DailyRecap> {
+  const rows = await sql<DailyRecapRow>(
+    `select closed_at from daily_recaps
+      where user_id = $1::uuid and date = $2
+      limit 1`,
+    [userId, date],
+  );
+  return {
+    date,
+    closed: Boolean(rows[0]),
+    closedAt: rows[0] ? isoFromDb(rows[0].closed_at) : null,
+  };
+}
+
 function spendByCard(
   cards: CardAccount[],
   monthItems: Transaction[],
@@ -852,17 +906,29 @@ export async function getDashboard(
 
   const rangeStart = [week.start, prevWeek.start, month.start, prevMonth.start].sort()[0]!;
   const rangeEnd = [week.end, month.end, today].sort().at(-1)!;
-  const [items, subscriptions, resists, fixedCosts, paydayCheck, savingsLogs, cards, savingsGoals] =
-    await Promise.all([
-      loadTransactions(userId, rangeStart, rangeEnd),
-      loadSubscriptions(userId, todayKeyKst()),
-      loadResists(userId, week.start, week.end),
-      loadFixedCosts(userId, todayKeyKst()),
-      loadPaydayCheck(userId, month.start),
-      loadSavingsLogs(userId),
-      loadCards(userId),
-      loadSavingsGoals(userId, settings.savingsAmount),
-    ]);
+  const [
+    items,
+    subscriptions,
+    resists,
+    fixedCosts,
+    paydayCheck,
+    savingsLogs,
+    cards,
+    savingsGoals,
+    cheerPhotos,
+    todayRecap,
+  ] = await Promise.all([
+    loadTransactions(userId, rangeStart, rangeEnd),
+    loadSubscriptions(userId, todayKeyKst()),
+    loadResists(userId, week.start, week.end),
+    loadFixedCosts(userId, todayKeyKst()),
+    loadPaydayCheck(userId, month.start),
+    loadSavingsLogs(userId),
+    loadCards(userId),
+    loadSavingsGoals(userId, settings.savingsAmount),
+    loadCheerPhotos(userId),
+    loadDailyRecap(userId, today),
+  ]);
 
   const inRange = (t: Transaction, start: string, end: string) =>
     t.date >= start && t.date <= end;
@@ -1145,6 +1211,8 @@ export async function getDashboard(
     cardMonthTotal,
     unassignedCardSpend,
     resists,
+    cheerPhotos,
+    todayRecap,
     calendarDays,
   };
 }
@@ -2204,6 +2272,91 @@ export function previewBuyImpact(
     remainingAfter: weeklyLimit > 0 ? weeklyLimit - nextSpent : 0,
     status: limitStatus(nextSpent, weeklyLimit),
   };
+}
+
+const CHEER_PHOTO_DATA_URL_RE =
+  /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+function parseCheerPhotoDataUrl(raw: unknown): string {
+  if (typeof raw !== "string" || !CHEER_PHOTO_DATA_URL_RE.test(raw)) {
+    throw new Error("이미지 파일을 선택해 주세요.");
+  }
+  if (raw.length > MAX_CHEER_PHOTO_DATA_URL_LENGTH) {
+    throw new Error("사진 용량이 너무 큽니다.");
+  }
+  return raw;
+}
+
+export async function addCheerPhoto(
+  sub: string,
+  input: { dataUrl?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const dataUrl = parseCheerPhotoDataUrl(input.dataUrl);
+  const count = await sql<{ n: string }>(
+    `select count(*)::text as n from cheer_photos where user_id = $1::uuid`,
+    [userId],
+  );
+  if (asInt(count[0]?.n, 0) >= MAX_CHEER_PHOTOS) {
+    throw new Error("응원 사진은 10장까지 보관할 수 있습니다.");
+  }
+  const maxOrder = await sql<{ n: string }>(
+    `select coalesce(max(sort_order), -1)::text as n
+       from cheer_photos where user_id = $1::uuid`,
+    [userId],
+  );
+  await sql(
+    `insert into cheer_photos (id, user_id, data_url, sort_order)
+     values ($1::uuid, $2::uuid, $3, $4)`,
+    [randomUUID(), userId, dataUrl, asInt(maxOrder[0]?.n, -1) + 1],
+  );
+}
+
+export async function deleteCheerPhoto(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  if (!id) throw new Error("사진을 선택해 주세요.");
+  const rows = await sql<{ id: string }>(
+    `delete from cheer_photos
+      where user_id = $1::uuid and id = $2::uuid
+      returning id::text`,
+    [userId, id],
+  );
+  if (!rows[0]) throw new Error("사진을 찾을 수 없습니다.");
+}
+
+export async function closeDay(
+  sub: string,
+  input: { date?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const date =
+    typeof input.date === "string" && isDateKey(input.date)
+      ? input.date
+      : todayKeyKst();
+  await sql(
+    `insert into daily_recaps (user_id, date, closed_at)
+     values ($1::uuid, $2, now())
+     on conflict (user_id, date) do update set closed_at = now()`,
+    [userId, date],
+  );
+}
+
+export async function reopenDay(
+  sub: string,
+  input: { date?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const date =
+    typeof input.date === "string" && isDateKey(input.date)
+      ? input.date
+      : todayKeyKst();
+  await sql(
+    `delete from daily_recaps where user_id = $1::uuid and date = $2`,
+    [userId, date],
+  );
 }
 
 export { addDaysKey, weekdayIndex };
