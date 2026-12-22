@@ -69,6 +69,14 @@
     0 1px 2px rgba(25, 31, 40, 0.04);
   --ledger-scrollbar-thumb: rgba(176, 184, 193, 0.55);
   --ledger-scrollbar-thumb-hover: rgba(139, 149, 161, 0.8);
+
+  /* Soft traffic-light tones: green <70%, soft orange 70–99%, soft coral 100%+ */
+  --ledger-tone-ok: #1f9d6a;
+  --ledger-tone-warn: #d98a2b;
+  --ledger-tone-over: #e0654f;
+  --ledger-tone-ok-soft: #e5f6ee;
+  --ledger-tone-warn-soft: #fff3e3;
+  --ledger-tone-over-soft: #fdece8;
 }
 
 .dark {
@@ -107,6 +115,13 @@
     0 1px 2px rgba(0, 0, 0, 0.3);
   --ledger-scrollbar-thumb: rgba(107, 118, 132, 0.55);
   --ledger-scrollbar-thumb-hover: rgba(139, 149, 161, 0.8);
+
+  --ledger-tone-ok: #3dbe86;
+  --ledger-tone-warn: #e3a35c;
+  --ledger-tone-over: #f08b78;
+  --ledger-tone-ok-soft: #163528;
+  --ledger-tone-warn-soft: #3a2c18;
+  --ledger-tone-over-soft: #3d2420;
 }
 
 @layer base {
@@ -155,7 +170,58 @@
   app-region: no-drag;
 }
 
-/* PC 웹에서 두꺼운 기본 스크롤바 대신 얇고 깔끔한 스크롤바 */
+/* Soft tone helpers (light + dark aware via CSS variables) */
+.tone-text-ok {
+  color: var(--ledger-tone-ok);
+}
+.tone-text-warn {
+  color: var(--ledger-tone-warn);
+}
+.tone-text-over {
+  color: var(--ledger-tone-over);
+}
+.tone-text-muted {
+  color: var(--ledger-gray-500);
+}
+.tone-fill-ok {
+  background-color: var(--ledger-tone-ok);
+}
+.tone-fill-warn {
+  background-color: var(--ledger-tone-warn);
+}
+.tone-fill-over {
+  background-color: var(--ledger-tone-over);
+}
+.tone-soft-ok {
+  background-color: var(--ledger-tone-ok-soft);
+  color: var(--ledger-tone-ok);
+}
+.tone-soft-warn {
+  background-color: var(--ledger-tone-warn-soft);
+  color: var(--ledger-tone-warn);
+}
+.tone-soft-over {
+  background-color: var(--ledger-tone-over-soft);
+  color: var(--ledger-tone-over);
+}
+.tone-surface-ok {
+  background-color: var(--ledger-tone-ok-soft);
+}
+.tone-surface-warn {
+  background-color: var(--ledger-tone-warn-soft);
+}
+.tone-surface-over {
+  background-color: var(--ledger-tone-over-soft);
+}
+.tone-ring-over {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ledger-tone-over) 45%, transparent);
+}
+
+.app-drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
 html {
   scrollbar-width: thin;
   scrollbar-color: var(--ledger-scrollbar-thumb) transparent;

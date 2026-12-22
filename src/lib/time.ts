@@ -65,6 +65,34 @@ export function monthKeyFromDate(dateKey: string): string {
   return dateKey.slice(0, 7);
 }
 
+export function isValidMonthKey(value: string): boolean {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+export function clampMonthKey(value: unknown, fallback = "2027-01"): string {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (isValidMonthKey(trimmed)) {
+      const year = Number(trimmed.slice(0, 4));
+      if (year >= 2000 && year <= 2100) return trimmed;
+    }
+  }
+  return fallback;
+}
+
+export function monthKeyLabel(monthKey: string): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  return `${y}년 ${m}월`;
+}
+
+export function daysBetweenKeys(from: string, to: string): number {
+  const [ys, ms, ds] = from.split("-").map(Number);
+  const [ye, me, de] = to.split("-").map(Number);
+  return Math.round(
+    (Date.UTC(ye!, me! - 1, de!) - Date.UTC(ys!, ms! - 1, ds!)) / 86_400_000,
+  );
+}
+
 export function daysInMonth(year: number, monthIndex: number): number {
   return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
 }
@@ -119,6 +147,55 @@ export function weekdayIndex(dateKey: string): number {
 export function clampWeekStartDay(day: number): number {
   if (!Number.isFinite(day)) return 1;
   return Math.min(6, Math.max(0, Math.floor(day)));
+}
+
+export type PaydayInfo = {
+  nominalDate: string;
+  actualDate: string;
+  adjusted: boolean;
+  weekday: number;
+};
+
+/**
+ * Payday for a calendar month (monthIndex is 0-based). When the payday lands on
+ * a weekend it is moved back to the previous Friday, the usual bank deposit day.
+ */
+export function paydayForMonth(
+  year: number,
+  monthIndex: number,
+  paydayDay: number,
+): PaydayInfo {
+  const day = clampMonthStartDay(paydayDay);
+  const month = String(monthIndex + 1).padStart(2, "0");
+  const nominalDate = `${year}-${month}-${String(day).padStart(2, "0")}`;
+  const nominalWeekday = weekdayIndex(nominalDate);
+  const shift = nominalWeekday === 6 ? -1 : nominalWeekday === 0 ? -2 : 0;
+  const actualDate = shift === 0 ? nominalDate : addDaysKey(nominalDate, shift);
+  return {
+    nominalDate,
+    actualDate,
+    adjusted: shift !== 0,
+    weekday: weekdayIndex(actualDate),
+  };
+}
+
+/** Next payday on or after today, applying the weekend adjustment. */
+export function nextPayday(
+  today: string,
+  paydayDay: number,
+): PaydayInfo & { daysUntil: number } {
+  const [y, m] = today.split("-").map(Number);
+  let info = paydayForMonth(y!, m! - 1, paydayDay);
+  if (info.actualDate < today) {
+    let nextYear = y!;
+    let nextMonth = m! + 1;
+    if (nextMonth > 12) {
+      nextMonth = 1;
+      nextYear += 1;
+    }
+    info = paydayForMonth(nextYear, nextMonth - 1, paydayDay);
+  }
+  return { ...info, daysUntil: daysBetweenKeys(today, info.actualDate) };
 }
 
 export function weekRange(

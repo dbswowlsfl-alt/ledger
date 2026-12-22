@@ -33,10 +33,15 @@ import {
   addDaysKey,
   budgetMonthRange,
   calendarGrid,
+  clampMonthKey,
   clampMonthStartDay,
   clampWeekStartDay,
   daysInclusive,
   isDateKey,
+  isValidMonthKey,
+  monthKeyFromDate,
+  nextPayday,
+  paydayForMonth,
   previousBudgetMonthRange,
   previousWeekRange,
   todayKeyKst,
@@ -97,6 +102,17 @@ function clampMonths(value: unknown): number {
   const n = Math.trunc(Number(value));
   if (!Number.isFinite(n)) return 3;
   return Math.min(12, Math.max(1, n));
+}
+
+function parseBudgetStartMonth(raw: unknown): string {
+  if (typeof raw !== "string" || !isValidMonthKey(raw.trim())) {
+    throw new Error("예산 시작 월은 YYYY-MM 형식으로 입력해 주세요.");
+  }
+  return clampMonthKey(raw.trim(), "2027-01");
+}
+
+function countable(t: Transaction): boolean {
+  return !t.excludedFromBudget;
 }
 
 function spendLevel(salary: number, monthExpense: number): SpendLevel {
@@ -191,6 +207,7 @@ type SettingsRow = {
   emergency_saved: number | string;
   existing_savings_amount: number | string;
   existing_savings_note: string;
+  budget_start_month: string;
 };
 
 type CategoryRow = {
@@ -216,6 +233,7 @@ type TxRow = {
   food_bucket: string | null;
   memo: string;
   is_reward: boolean | string;
+  excluded_from_budget: boolean | string;
   card_id: string | null;
   card_name: string | null;
 };
@@ -303,6 +321,7 @@ function mapSettings(row: SettingsRow | undefined): UserSettings {
     emergencySaved: Math.max(0, asInt(row?.emergency_saved, 0)),
     existingSavingsAmount: Math.max(0, asInt(row?.existing_savings_amount, 0)),
     existingSavingsNote: (row?.existing_savings_note ?? "").trim(),
+    budgetStartMonth: clampMonthKey(row?.budget_start_month, "2027-01"),
   };
 }
 
@@ -352,6 +371,7 @@ function mapTx(row: TxRow): Transaction {
           ),
     memo: row.memo ?? "",
     isReward: asBool(row.is_reward),
+    excludedFromBudget: asBool(row.excluded_from_budget),
     cardId: row.card_id,
     cardName: row.card_name,
   };
@@ -574,7 +594,7 @@ async function loadSettings(userId: string): Promise<UserSettings> {
             invest_amount, invest_name, food_month_limit,
             savings_goal_name, savings_goal_amount, savings_goal_saved,
             emergency_months, emergency_saved,
-            existing_savings_amount, existing_savings_note
+            existing_savings_amount, existing_savings_note, budget_start_month
        from user_settings where user_id = $1::uuid limit 1`,
     [userId],
   );
@@ -600,7 +620,7 @@ async function loadTransactions(
   const rows = await sql<TxRow>(
     `select t.id::text, t.date, t.type, t.amount, t.category_id::text,
             c.name as category_name, c.color as category_color, c.food_group, c.food_bucket,
-            t.memo, t.is_reward, t.card_id::text, cards.name as card_name
+            t.memo, t.is_reward, t.excluded_from_budget, t.card_id::text, cards.name as card_name
        from transactions t
        join categories c on c.id = t.category_id
        left join cards on cards.id = t.card_id
@@ -733,10 +753,14 @@ function spendByCard(
     .filter((card) => card.active)
     .map((card) => {
       const spent = monthItems
-        .filter((t) => t.type === "expense" && t.cardId === card.id)
+        .filter(
+          (t) => t.type === "expense" && countable(t) && t.cardId === card.id,
+        )
         .reduce((sum, t) => sum + t.amount, 0);
       const prevSpent = prevMonthItems
-        .filter((t) => t.type === "expense" && t.cardId === card.id)
+        .filter(
+          (t) => t.type === "expense" && countable(t) && t.cardId === card.id,
+        )
         .reduce((sum, t) => sum + t.amount, 0);
       const remaining = card.monthLimit > 0 ? card.monthLimit - spent : 0;
       const ratio = card.monthLimit > 0 ? spent / card.monthLimit : 0;
@@ -788,7 +812,9 @@ function spendByCategory(
     .filter((c) => c.kind === "expense")
     .map((c) => {
       const spent = weekItems
-        .filter((t) => t.type === "expense" && t.categoryId === c.id)
+        .filter(
+          (t) => t.type === "expense" && countable(t) && t.categoryId === c.id,
+        )
         .reduce((sum, t) => sum + t.amount, 0);
       const remaining = c.weeklyLimit > 0 ? c.weeklyLimit - spent : 0;
       const ratio = c.weeklyLimit > 0 ? spent / c.weeklyLimit : 0;
@@ -820,6 +846,9 @@ export async function getDashboard(
   const prevWeek = previousWeekRange(today, settings.weekStartDay);
   const month = budgetMonthRange(today, settings.monthStartDay);
   const prevMonth = previousBudgetMonthRange(today, settings.monthStartDay);
+  // Before the configured start month we stay in warm-up record mode:
+  // spending is recorded normally, but budget/limit warnings stay off.
+  const budgetActive = monthKeyFromDate(today) >= settings.budgetStartMonth;
 
   const rangeStart = [week.start, prevWeek.start, month.start, prevMonth.start].sort()[0]!;
   const rangeEnd = [week.end, month.end, today].sort().at(-1)!;
@@ -848,15 +877,22 @@ export async function getDashboard(
   );
 
   const sumExpense = (list: Transaction[]) =>
-    list.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
+    list
+      .filter((t) => t.type === "expense" && countable(t))
+      .reduce((s, t) => s + t.amount, 0);
   const sumIncome = (list: Transaction[]) =>
-    list.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
+    list
+      .filter((t) => t.type === "income" && countable(t))
+      .reduce((s, t) => s + t.amount, 0);
   const sumFood = (list: Transaction[]) =>
     list
-      .filter((t) => t.type === "expense" && t.foodBucket)
+      .filter((t) => t.type === "expense" && countable(t) && t.foodBucket)
       .reduce((s, t) => s + t.amount, 0);
 
-  const categorySpend = spendByCategory(categories, weekItems);
+  const rawCategorySpend = spendByCategory(categories, weekItems);
+  const categorySpend = budgetActive
+    ? rawCategorySpend
+    : rawCategorySpend.map((item) => ({ ...item, status: "none" as LimitStatus }));
   const foodSpend = categorySpend.filter((c) => c.foodBucket);
   const cardSpend = spendByCard(cards, monthItems, prevMonthItems, today, month.end);
   const cardMonthTotal = cardSpend.reduce((s, card) => s + card.spent, 0);
@@ -864,13 +900,19 @@ export async function getDashboard(
     .filter((card) => card.billingDay > 0)
     .reduce((s, card) => s + card.dueAmount, 0);
   const monthSalaryIncome = monthItems
-    .filter((t) => t.type === "income" && t.categoryName === SALARY_CATEGORY_NAME)
+    .filter(
+      (t) =>
+        t.type === "income" && countable(t) && t.categoryName === SALARY_CATEGORY_NAME,
+    )
     .reduce((s, t) => s + t.amount, 0);
   const monthSideIncome = monthItems
-    .filter((t) => t.type === "income" && t.categoryName === SIDE_INCOME_CATEGORY_NAME)
+    .filter(
+      (t) =>
+        t.type === "income" && countable(t) && t.categoryName === SIDE_INCOME_CATEGORY_NAME,
+    )
     .reduce((s, t) => s + t.amount, 0);
   const unassignedCardSpend = monthItems
-    .filter((t) => t.type === "expense" && !t.cardId)
+    .filter((t) => t.type === "expense" && countable(t) && !t.cardId)
     .reduce((s, t) => s + t.amount, 0);
   const activeSubs = subscriptions.filter((s) => s.active);
   const subscriptionMonthly = activeSubs.reduce((s, sub) => s + sub.monthlyAmount, 0);
@@ -888,6 +930,13 @@ export async function getDashboard(
   );
   const monthExpense = sumExpense(monthItems);
   const weekExpense = sumExpense(weekItems);
+  const weekElapsedDays = Math.max(
+    1,
+    Math.min(daysInclusive(week.start, week.end), daysInclusive(week.start, today)),
+  );
+  const weekProjectedExpense = Math.round(
+    (weekExpense / weekElapsedDays) * daysInclusive(week.start, week.end),
+  );
   const monthFood = sumFood(monthItems);
   const elapsedDays = Math.max(1, daysInclusive(month.start, today));
   const prevSameEndCandidate = addDaysKey(prevMonth.start, elapsedDays - 1);
@@ -902,7 +951,7 @@ export async function getDashboard(
     .map((c) => ({
       name: c.name,
       spent: monthItems
-        .filter((t) => t.type === "expense" && t.categoryId === c.id)
+        .filter((t) => t.type === "expense" && countable(t) && t.categoryId === c.id)
         .reduce((s, t) => s + t.amount, 0),
     }))
     .sort((a, b) => b.spent - a.spent);
@@ -913,7 +962,7 @@ export async function getDashboard(
   let noSpendDays = 0;
   for (let date = month.start; date <= today; date = addDaysKey(date, 1)) {
     const spent = monthItems
-      .filter((t) => t.type === "expense" && t.date === date)
+      .filter((t) => t.type === "expense" && countable(t) && t.date === date)
       .reduce((s, t) => s + t.amount, 0);
     if (spent === 0) noSpendDays += 1;
   }
@@ -944,8 +993,11 @@ export async function getDashboard(
   const monthlyNeed = livingBudget + fixedCostMonthly + subscriptionMonthly;
   const emergencyTarget = settings.emergencyMonths * monthlyNeed;
   const emergencyRemaining = Math.max(0, emergencyTarget - settings.emergencySaved);
-  const paydayDate = nextBillingDate(today, settings.payday);
-  const daysUntilPayday = daysUntil(today, paydayDate);
+  const payday = nextPayday(today, settings.payday);
+  const paydayDate = payday.actualDate;
+  const paydayAdjusted = payday.adjusted;
+  const paydayNominalDate = payday.nominalDate;
+  const daysUntilPayday = payday.daysUntil;
   const thisMonthLog =
     savingsLogs.find((log) => log.periodKey === month.start) ?? null;
   const accumulatedSaved = savingsLogs.reduce((s, log) => s + log.savedAmount, 0);
@@ -956,7 +1008,7 @@ export async function getDashboard(
   );
   const monthByName = (name: string) =>
     monthItems
-      .filter((t) => t.type === "expense" && t.categoryName === name)
+      .filter((t) => t.type === "expense" && countable(t) && t.categoryName === name)
       .reduce((s, t) => s + t.amount, 0);
   const diagnosisBars: DiagnosisBar[] = [
     { key: "food", name: "식비", spent: monthFood },
@@ -973,33 +1025,41 @@ export async function getDashboard(
   const grid = calendarGrid(year!, monthIndex! - 1).filter(
     (d): d is string => Boolean(d),
   );
+  const monthPayday = paydayForMonth(year!, monthIndex! - 1, settings.payday);
   const calendarDays = grid.map((date) => {
-    const dayItems = items.filter((t) => t.date === date && t.type === "expense");
+    const dayItem = (t: Transaction) => t.date === date && countable(t);
+    const dayItems = items.filter(
+      (t) => dayItem(t) && t.type === "expense",
+    );
     const expense = dayItems.reduce((s, t) => s + t.amount, 0);
     const income = items
-      .filter((t) => t.date === date && t.type === "income")
+      .filter((t) => dayItem(t) && t.type === "income")
       .reduce((s, t) => s + t.amount, 0);
     const weekForDay = weekRange(date, settings.weekStartDay);
-    const overLimit = categories.some((c) => {
-      if (c.kind !== "expense" || c.weeklyLimit <= 0) return false;
-      const spentThroughDay = items
-        .filter(
-          (t) =>
-            t.type === "expense" &&
-            t.categoryId === c.id &&
-            t.date >= weekForDay.start &&
-            t.date <= date,
-        )
-        .reduce((s, t) => s + t.amount, 0);
-      return spentThroughDay > c.weeklyLimit;
-    });
+    const overLimit =
+      budgetActive &&
+      categories.some((c) => {
+        if (c.kind !== "expense" || c.weeklyLimit <= 0) return false;
+        const spentThroughDay = items
+          .filter(
+            (t) =>
+              t.type === "expense" &&
+              countable(t) &&
+              t.categoryId === c.id &&
+              t.date >= weekForDay.start &&
+              t.date <= date,
+          )
+          .reduce((s, t) => s + t.amount, 0);
+        return spentThroughDay > c.weeklyLimit;
+      });
     const dayNum = Number(date.slice(8));
     return {
       date,
       expense,
       income,
       overLimit,
-      payday: dayNum === settings.payday,
+      payday: date === monthPayday.actualDate,
+      paydayAdjusted: monthPayday.adjusted,
       cardDue: cards.some((card) => card.active && card.billingDay === dayNum),
       bill:
         subscriptions.some((sub) => sub.active && sub.billingDay === dayNum) ||
@@ -1015,14 +1075,17 @@ export async function getDashboard(
     monthEnd: month.end,
     monthLabel: month.label,
     periodKey: month.start,
+    budgetStartMonth: settings.budgetStartMonth,
+    budgetActive,
     settings,
     categories,
     todayExpense: sumExpense(todayItems),
     todayFood: sumFood(todayItems),
     weekExpense,
+    weekProjectedExpense,
     weekFood: sumFood(weekItems),
     weekReward: weekItems
-      .filter((t) => t.type === "expense" && t.isReward)
+      .filter((t) => t.type === "expense" && countable(t) && t.isReward)
       .reduce((s, t) => s + t.amount, 0),
     weekResist: resists.reduce((s, r) => s + r.amount, 0),
     monthExpense,
@@ -1060,6 +1123,8 @@ export async function getDashboard(
     emergencyTarget,
     emergencyRemaining,
     paydayDate,
+    paydayAdjusted,
+    paydayNominalDate,
     daysUntilPayday,
     paydayCheck,
     savingsLogs,
@@ -1112,6 +1177,7 @@ export async function addTransaction(
     cardId?: unknown;
     memo?: unknown;
     isReward?: unknown;
+    excludedFromBudget?: unknown;
   },
 ): Promise<Transaction> {
   const userId = userIdFromSub(sub);
@@ -1124,6 +1190,7 @@ export async function addTransaction(
   const categoryId = typeof input.categoryId === "string" ? input.categoryId : "";
   const memo = clampMemo(input.memo);
   const isReward = type === "expense" && asBool(input.isReward);
+  const excludedFromBudget = asBool(input.excludedFromBudget);
   const category = await requireCategory(userId, categoryId, type);
   const card =
     type === "expense" ? await requireCard(userId, input.cardId) : null;
@@ -1133,17 +1200,38 @@ export async function addTransaction(
       where user_id = $1::uuid and date = $2 and type = $3
         and amount = $4 and category_id = $5::uuid and memo = $6
         and card_id is not distinct from $7::uuid
+        and excluded_from_budget = $8
       limit 1`,
-    [userId, date, type, amount, category.id, memo, card?.id ?? null],
+    [
+      userId,
+      date,
+      type,
+      amount,
+      category.id,
+      memo,
+      card?.id ?? null,
+      excludedFromBudget,
+    ],
   );
   if (dup[0]) throw new Error("같은 내역이 이미 있습니다.");
 
   const id = randomUUID();
   await sql(
     `insert into transactions
-       (id, user_id, date, type, amount, category_id, memo, is_reward, card_id)
-     values ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, $8, $9::uuid)`,
-    [id, userId, date, type, amount, category.id, memo, isReward, card?.id ?? null],
+       (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget)
+     values ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, $8, $9::uuid, $10)`,
+    [
+      id,
+      userId,
+      date,
+      type,
+      amount,
+      category.id,
+      memo,
+      isReward,
+      card?.id ?? null,
+      excludedFromBudget,
+    ],
   );
   return {
     id,
@@ -1157,6 +1245,7 @@ export async function addTransaction(
     foodBucket: category.foodBucket,
     memo,
     isReward,
+    excludedFromBudget,
     cardId: card?.id ?? null,
     cardName: card?.name ?? null,
   };
@@ -1194,6 +1283,7 @@ export async function updateTransaction(
     cardId?: unknown;
     memo?: unknown;
     isReward?: unknown;
+    excludedFromBudget?: unknown;
   },
 ): Promise<void> {
   const userId = userIdFromSub(sub);
@@ -1215,6 +1305,7 @@ export async function updateTransaction(
   const categoryId = typeof input.categoryId === "string" ? input.categoryId : "";
   const memo = clampMemo(input.memo);
   const isReward = type === "expense" && asBool(input.isReward);
+  const excludedFromBudget = asBool(input.excludedFromBudget);
   const category = await requireCategory(userId, categoryId, type);
   const card =
     type === "expense" ? await requireCard(userId, input.cardId) : null;
@@ -1223,17 +1314,40 @@ export async function updateTransaction(
       where user_id = $1::uuid and date = $2 and type = $3
         and amount = $4 and category_id = $5::uuid and memo = $6
         and card_id is not distinct from $7::uuid
-        and id <> $8::uuid
+        and excluded_from_budget = $8
+        and id <> $9::uuid
       limit 1`,
-    [userId, date, type, amount, category.id, memo, card?.id ?? null, id],
+    [
+      userId,
+      date,
+      type,
+      amount,
+      category.id,
+      memo,
+      card?.id ?? null,
+      excludedFromBudget,
+      id,
+    ],
   );
   if (dup[0]) throw new Error("같은 내역이 이미 있습니다.");
   await sql(
     `update transactions
         set date = $3, type = $4, amount = $5, category_id = $6::uuid,
-            memo = $7, is_reward = $8, card_id = $9::uuid
+            memo = $7, is_reward = $8, card_id = $9::uuid,
+            excluded_from_budget = $10
       where user_id = $1::uuid and id = $2::uuid`,
-    [userId, id, date, type, amount, category.id, memo, isReward, card?.id ?? null],
+    [
+      userId,
+      id,
+      date,
+      type,
+      amount,
+      category.id,
+      memo,
+      isReward,
+      card?.id ?? null,
+      excludedFromBudget,
+    ],
   );
 }
 
@@ -1324,6 +1438,10 @@ export async function updateSettings(
       input.existingSavingsNote == null
         ? current.existingSavingsNote
         : clampOptionalName(input.existingSavingsNote, 40, "기존 저축 메모"),
+    budgetStartMonth:
+      input.budgetStartMonth == null
+        ? current.budgetStartMonth
+        : parseBudgetStartMonth(input.budgetStartMonth),
   };
   await sql(
     `update user_settings set
@@ -1344,6 +1462,7 @@ export async function updateSettings(
         emergency_saved = $16,
         existing_savings_amount = $17,
         existing_savings_note = $18,
+        budget_start_month = $19,
         updated_at = now()
       where user_id = $1::uuid`,
     [
@@ -1365,6 +1484,7 @@ export async function updateSettings(
       next.emergencySaved,
       next.existingSavingsAmount,
       next.existingSavingsNote,
+      next.budgetStartMonth,
     ],
   );
   return next;
