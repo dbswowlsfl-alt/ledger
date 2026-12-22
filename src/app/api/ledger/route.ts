@@ -3,7 +3,10 @@ import {
   addCard,
   addCategory,
   addCheerPhoto,
+  addDebtRepayment,
   addFixedCost,
+  addJar,
+  addJarEntry,
   addResist,
   addSavingsGoal,
   addSubscription,
@@ -13,16 +16,24 @@ import {
   deleteCard,
   deleteCategory,
   deleteCheerPhoto,
+  deleteDebtRepayment,
   deleteFixedCost,
+  deleteJar,
+  deleteJarEntry,
   deleteResist,
   deleteSavingsGoal,
   deleteSubscription,
   deleteTransaction,
   getDashboard,
+  processSideIncomeSplit,
   reopenDay,
+  saveDebt,
+  saveMilestoneLabels,
   saveSavingsLog,
+  setBudgetAllocations,
   updateCard,
   updateCategory,
+  updateJar,
   updateTransaction,
   updateFixedCost,
   updatePaydayCheck,
@@ -113,6 +124,28 @@ export async function POST(request: Request) {
       await closeDay(viewer.sub, body);
     } else if (action === "reopen_day") {
       await reopenDay(viewer.sub, body);
+    } else if (action === "save_debt") {
+      await saveDebt(viewer.sub, body);
+    } else if (action === "add_debt_repayment") {
+      await addDebtRepayment(viewer.sub, body);
+    } else if (action === "delete_debt_repayment") {
+      await deleteDebtRepayment(viewer.sub, String(body.id ?? ""));
+    } else if (action === "add_jar") {
+      await addJar(viewer.sub, body);
+    } else if (action === "update_jar") {
+      await updateJar(viewer.sub, body);
+    } else if (action === "delete_jar") {
+      await deleteJar(viewer.sub, String(body.id ?? ""));
+    } else if (action === "add_jar_entry") {
+      await addJarEntry(viewer.sub, body);
+    } else if (action === "delete_jar_entry") {
+      await deleteJarEntry(viewer.sub, String(body.id ?? ""));
+    } else if (action === "split_side_income") {
+      await processSideIncomeSplit(viewer.sub, body);
+    } else if (action === "save_milestone_labels") {
+      await saveMilestoneLabels(viewer.sub, body);
+    } else if (action === "set_budget_allocations") {
+      await setBudgetAllocations(viewer.sub, body);
     } else {
       return jsonError("알 수 없는 요청입니다.");
     }
