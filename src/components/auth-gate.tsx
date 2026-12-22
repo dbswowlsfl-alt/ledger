@@ -86,10 +86,10 @@ export function AuthGate({
       <div
         className={cn(
           "flex min-h-full flex-1 items-center justify-center",
-          "bg-white dark:bg-[#0E1117]",
+          framed ? "bg-white" : "bg-[#F4F5F7]",
         )}
       >
-        <Loader2 className="size-6 animate-spin text-[var(--ledger-accent-text)]" />
+        <Loader2 className="size-6 animate-spin text-[#1F9D6A]" />
       </div>
     );
   }
@@ -102,10 +102,10 @@ export function AuthGate({
     <div
       className={cn(
         "flex min-h-full flex-1 items-center justify-center",
-        framed ? "bg-white p-6 dark:bg-[#0E1117]" : "bg-white px-4 py-8 dark:bg-[#0E1117]",
+        framed ? "bg-white p-6" : "bg-[#F4F5F7] px-4 py-8",
       )}
     >
-      <div className="w-full max-w-[360px] rounded-[28px] bg-white px-6 py-8 shadow-[0_8px_28px_rgba(25,31,40,0.08)] ring-1 ring-black/[0.04] dark:border dark:border-[#27303D] dark:bg-[#161B24]">
+      <div className="w-full max-w-[360px] rounded-[28px] bg-white px-6 py-8 shadow-[0_8px_28px_rgba(25,31,40,0.08)] ring-1 ring-black/[0.03] dark:bg-[#171A21]">
         <p className="text-[26px] font-extrabold tracking-tight text-[#191F28] dark:text-[#F2F4F6]">
           COTD
         </p>
@@ -118,7 +118,7 @@ export function AuthGate({
             : "아이디로 로그인하면 웹과 앱에서 같은 COTD를 이어서 씁니다."}
         </p>
 
-        <div className="mt-5 grid grid-cols-2 gap-1 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1B222D]">
+        <div className="mt-5 grid grid-cols-2 gap-1 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
           <button
             type="button"
             onClick={() => {
@@ -128,7 +128,7 @@ export function AuthGate({
             className={cn(
               "rounded-xl py-2 text-[13px] font-semibold",
               mode === "login"
-                ? "bg-white text-[#191F28] shadow-sm dark:bg-[#1B222D] dark:text-[#E8EDF2]"
+                ? "bg-white text-[#191F28] shadow-sm dark:bg-[#171A21] dark:text-[#F2F4F6]"
                 : "text-[#8B95A1]",
             )}
           >
@@ -143,7 +143,7 @@ export function AuthGate({
             className={cn(
               "rounded-xl py-2 text-[13px] font-semibold",
               mode === "register"
-                ? "bg-white text-[#191F28] shadow-sm dark:bg-[#1B222D] dark:text-[#E8EDF2]"
+                ? "bg-white text-[#191F28] shadow-sm dark:bg-[#171A21] dark:text-[#F2F4F6]"
                 : "text-[#8B95A1]",
             )}
           >
@@ -157,7 +157,7 @@ export function AuthGate({
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="이름 (선택)"
-              className="h-11 rounded-xl border-0 bg-[#F2F4F6] text-[14px] shadow-none dark:bg-[#1B222D]"
+              className="h-11 rounded-xl border-0 bg-[#F2F4F6] text-[14px] shadow-none"
               autoComplete="nickname"
             />
           ) : null}
@@ -165,7 +165,7 @@ export function AuthGate({
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="아이디"
-            className="h-11 rounded-xl border-0 bg-[#F2F4F6] text-[14px] shadow-none dark:bg-[#1B222D]"
+            className="h-11 rounded-xl border-0 bg-[#F2F4F6] text-[14px] shadow-none"
             autoComplete="username"
             required
           />
@@ -174,7 +174,7 @@ export function AuthGate({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder={mode === "register" ? "비밀번호 (8자 이상)" : "비밀번호"}
-            className="h-11 rounded-xl border-0 bg-[#F2F4F6] text-[14px] shadow-none dark:bg-[#1B222D]"
+            className="h-11 rounded-xl border-0 bg-[#F2F4F6] text-[14px] shadow-none"
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             required
           />
@@ -184,7 +184,7 @@ export function AuthGate({
           <Button
             type="submit"
             disabled={busy}
-            className="h-12 w-full rounded-2xl bg-[var(--ledger-primary)] text-[15px] font-bold text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
+            className="h-12 w-full rounded-2xl bg-[#1F9D6A] text-[15px] font-bold text-white hover:bg-[#178556]"
           >
             {busy ? (
               <Loader2 className="size-4 animate-spin" />
