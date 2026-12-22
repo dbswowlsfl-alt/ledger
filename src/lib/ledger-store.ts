@@ -1,21 +1,45 @@
 import { randomUUID } from "node:crypto";
 import { accountIdFromSub } from "@/lib/account-store";
 import { CARD_BENEFIT_MAX_LENGTH } from "@/lib/benefit-tags";
-import { sql, withTransaction } from "@/lib/db";
+import { sql, withTransaction, type TxQuery } from "@/lib/db";
 import {
   MAX_INSTALLMENT_MONTHS,
   addMonthsKey,
+  billingTotalForMonth,
   clampInstallmentMonths,
   summarizeCardBill,
   type BillingTx,
 } from "@/lib/installment";
+import {
+  clampDebtPayday,
+  debtMilestone,
+  debtProgress,
+  monthsToPayoff,
+  payoffLabel,
+  remainingAfterRepayment,
+  repaidAmount as debtRepaidAmount,
+} from "@/lib/debt";
+import {
+  mergeMilestones,
+  milestoneSummary,
+  sanitizeMilestoneLabels,
+} from "@/lib/milestone";
+import {
+  normalizeSideSplit,
+  splitSideIncome as splitSideIncomeAmounts,
+  validateSideSplit,
+} from "@/lib/side-income";
+import { buildNetWorthSeries } from "@/lib/net-worth";
 import {
   DEFAULT_EXPENSE_CATEGORIES,
   DEFAULT_INCOME_CATEGORIES,
   DEFAULT_INVEST_NAME,
   SALARY_CATEGORY_NAME,
   SIDE_INCOME_CATEGORY_NAME,
+  RESELL_LOSS_CATEGORY_NAME,
   CARD_COLORS,
+  type BudgetAllocationBucket,
+  type BudgetPlan,
   type CardAccount,
   type CardSpend,
   type Category,
@@ -23,14 +47,21 @@ import {
   type CheerPhoto,
   type DailyRecap,
   type Dashboard,
+  type DebtRepayment,
+  type DebtSummary,
   type DiagnosisBar,
   type FixedCost,
   type FoodBucket,
   type FoodGroup,
+  type JarEntry,
   type LimitStatus,
+  type NetWorthPoint,
   type PaydayCheck,
+  type ResellItem,
   type ResistLog,
+  type ResistSummary,
   type SavingsGoal,
+  type SavingsJar,
   type SavingsLog,
   type SpendLevel,
   type Subscription,
@@ -66,6 +97,22 @@ import {
 const MAX_AMOUNT = 1_000_000_000;
 const PREPAID_SOURCE_MAX_LENGTH = 40;
 const MAX_BULK_IDS = 200;
+const MAX_JARS = 8;
+const MAX_JAR_ENTRIES = 60;
+const MAX_DEBT_REPAYMENTS = 60;
+const DEFAULT_JARS: Array<{ name: string; color: string; sortOrder: number }> = [
+  { name: "원필이 저금통", color: "#E91E8C", sortOrder: 0 },
+  { name: "여행 저금통", color: "#22C55E", sortOrder: 1 },
+];
+const JAR_NAME_MAX_LENGTH = 30;
+const JAR_DEFAULT_COLOR = "#22C55E";
+const RESELL_TITLE_MAX_LENGTH = 40;
+const RESELL_BUY_MEMO_PREFIX = "리셀 매입";
+const RESELL_SALE_MEMO_PREFIX = "리셀 순수익";
+const RESELL_LOSS_MEMO_PREFIX = "리셀 손실";
+const RESELL_LOSS_CATEGORY_COLOR = "#F04452";
+const ALLOCATION_BUCKET_MAX_LENGTH = 60;
+const SIDE_INCOME_SPLIT_MEMO = "부업 자동 분배";
 const FOOD_GROUPS = new Set<FoodGroup>(["eat_out", "delivery", "grocery", "cafe"]);
 const FOOD_BUCKETS = new Set<FoodBucket>(["meal", "drink"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -132,6 +179,18 @@ function clampMonths(value: unknown): number {
   const n = Math.trunc(Number(value));
   if (!Number.isFinite(n)) return 3;
   return Math.min(12, Math.max(1, n));
+}
+
+function parseSplitPercent(raw: unknown, label: string): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > 100) {
+    throw new Error(`${label}은 0~100 사이 정수로 입력해 주세요.`);
+  }
+  return n;
+}
+
+function parseLocalDate(raw: unknown): string {
+  return typeof raw === "string" && isDateKey(raw) ? raw : todayKeyKst();
 }
 
 function parseBudgetStartMonth(raw: unknown): string {
@@ -238,6 +297,15 @@ type SettingsRow = {
   existing_savings_amount: number | string;
   existing_savings_note: string;
   budget_start_month: string;
+  debt_initial_amount: number | string;
+  debt_remaining_amount: number | string;
+  debt_monthly_target: number | string;
+  debt_payday: number | string | null;
+  milestone_labels: unknown;
+  side_split_debt: number | string;
+  side_split_jar1: number | string;
+  side_split_jar2: number | string;
+  jars_seeded: boolean | string;
 };
 
 type CategoryRow = {
@@ -270,6 +338,23 @@ type TxRow = {
   prepaid_source: string;
   prepaid_at: string | Date | null;
   installment_months: number | string;
+  resell_buy?: boolean | string | null;
+};
+
+type ResellRow = {
+  id: string;
+  title: string;
+  cost_amount: number | string;
+  card_id: string | null;
+  card_name: string | null;
+  cost_tx_id: string | null;
+  bought_at: string;
+  sale_amount: number | string | null;
+  sold_at: string | null;
+  status: string;
+  net_profit: number | string | null;
+  sale_tx_id: string | null;
+  created_at: string | Date;
 };
 
 type CardRow = {
@@ -311,6 +396,46 @@ type ResistRow = {
   date: string;
   amount: number | string;
   memo: string;
+  allocation_kind: string;
+  allocation_jar_id: string | null;
+  allocation_amount: number | string;
+  allocation_jar_name: string | null;
+};
+
+type JarRow = {
+  id: string;
+  name: string;
+  color: string;
+  balance: number | string;
+  target_amount: number | string;
+  sort_order: number | string;
+  created_at: string | Date;
+};
+
+type JarEntryRow = {
+  id: string;
+  jar_id: string;
+  kind: string;
+  amount: number | string;
+  memo: string;
+  date: string;
+  source_kind: string;
+  created_at: string | Date;
+};
+
+type DebtRepaymentRow = {
+  id: string;
+  amount: number | string;
+  date: string;
+  memo: string;
+  source_kind: string;
+  created_at: string | Date;
+};
+
+type BudgetAllocationRow = {
+  bucket: string;
+  amount: number | string;
+  updated_at: string | Date;
 };
 
 type FixedRow = {
@@ -356,8 +481,32 @@ type DailyRecapRow = {
   closed_at: string | Date;
 };
 
+function parseMilestoneLabels(raw: unknown): Record<string, string> {
+  let value: unknown = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string" && entry.trim()) {
+      out[key] = entry.trim().slice(0, 30);
+    }
+  }
+  return out;
+}
+
 function mapSettings(row: SettingsRow | undefined): UserSettings {
   const investName = (row?.invest_name ?? DEFAULT_INVEST_NAME).trim();
+  const sideSplit = normalizeSideSplit({
+    debt: row?.side_split_debt,
+    jar1: row?.side_split_jar1,
+    jar2: row?.side_split_jar2,
+  });
   return {
     monthStartDay: clampMonthStartDay(asInt(row?.month_start_day, 1)),
     weekStartDay: clampWeekStartDay(asInt(row?.week_start_day, 1)),
@@ -377,6 +526,14 @@ function mapSettings(row: SettingsRow | undefined): UserSettings {
     existingSavingsAmount: Math.max(0, asInt(row?.existing_savings_amount, 0)),
     existingSavingsNote: (row?.existing_savings_note ?? "").trim(),
     budgetStartMonth: clampMonthKey(row?.budget_start_month, "2027-01"),
+    debtInitialAmount: Math.max(0, asInt(row?.debt_initial_amount, 0)),
+    debtRemainingAmount: Math.max(0, asInt(row?.debt_remaining_amount, 0)),
+    debtMonthlyTarget: Math.max(0, asInt(row?.debt_monthly_target, 0)),
+    debtPayday: clampDebtPayday(row?.debt_payday),
+    milestoneLabels: parseMilestoneLabels(row?.milestone_labels),
+    sideSplitDebt: sideSplit.debt,
+    sideSplitJar1: sideSplit.jar1,
+    sideSplitJar2: sideSplit.jar2,
   };
 }
 
@@ -433,6 +590,7 @@ function mapTx(row: TxRow): Transaction {
     prepaidSource: (row.prepaid_source ?? "").trim(),
     prepaidAt: row.prepaid_at ? isoFromDb(row.prepaid_at) : null,
     installmentMonths: clampInstallmentMonths(row.installment_months),
+    resellBuy: asBool(row.resell_buy ?? false),
   };
 }
 
@@ -523,6 +681,61 @@ function mapCheerPhoto(row: CheerPhotoRow): CheerPhoto {
   };
 }
 
+function mapResist(row: ResistRow): ResistLog {
+  const allocationKind =
+    row.allocation_kind === "debt" || row.allocation_kind === "jar"
+      ? row.allocation_kind
+      : "none";
+  const allocationLabel =
+    allocationKind === "debt"
+      ? "빚 갚기"
+      : allocationKind === "jar"
+        ? (row.allocation_jar_name ?? "저금통")
+        : "";
+  return {
+    id: row.id,
+    date: row.date.slice(0, 10),
+    amount: Math.max(0, asInt(row.amount, 0)),
+    memo: row.memo ?? "",
+    allocationKind,
+    allocationJarId: row.allocation_jar_id,
+    allocationLabel,
+    allocationAmount: Math.max(0, asInt(row.allocation_amount, 0)),
+  };
+}
+
+function mapJarEntry(row: JarEntryRow): JarEntry {
+  const kind =
+    row.kind === "withdraw" || row.kind === "resist" || row.kind === "side_split"
+      ? row.kind
+      : "deposit";
+  return {
+    id: row.id,
+    jarId: row.jar_id,
+    kind,
+    amount: Math.max(0, asInt(row.amount, 0)),
+    memo: row.memo ?? "",
+    date: row.date.slice(0, 10),
+    sourceKind: row.source_kind ?? "manual",
+    createdAt: isoFromDb(row.created_at),
+  };
+}
+
+function mapDebtRepayment(row: DebtRepaymentRow): DebtRepayment {
+  const sourceKind =
+    row.source_kind === "resist" || row.source_kind === "side_split"
+      ? row.source_kind
+      : "manual";
+  return {
+    id: row.id,
+    amount: Math.max(0, asInt(row.amount, 0)),
+    date: row.date.slice(0, 10),
+    memo: row.memo ?? "",
+    sourceKind,
+    createdAt: isoFromDb(row.created_at),
+  };
+}
+
 export async function ensureUserDefaults(userId: string): Promise<void> {
   await sql(
     `insert into user_settings (user_id) values ($1::uuid)
@@ -536,6 +749,8 @@ export async function ensureUserDefaults(userId: string): Promise<void> {
   if (asInt(existing[0]?.n, 0) > 0) {
     await ensureIncomeCategories(userId);
     await ensureSpendCategories(userId);
+    await ensureResellLossCategory(userId);
+    await ensureDefaultJars(userId);
     return;
   }
 
@@ -568,6 +783,63 @@ export async function ensureUserDefaults(userId: string): Promise<void> {
     );
     order += 1;
   }
+  await ensureResellLossCategory(userId);
+  await ensureDefaultJars(userId);
+}
+
+/** 리셀 손실 표시용 지출 항목을 계정당 한 번만 만든다. */
+async function ensureResellLossCategory(userId: string): Promise<void> {
+  const rows = await sql<{ id: string }>(
+    `select id::text from categories
+      where user_id = $1::uuid and kind = 'expense' and lower(name) = lower($2)
+      limit 1`,
+    [userId, RESELL_LOSS_CATEGORY_NAME],
+  );
+  if (rows[0]) return;
+  const maxOrder = await sql<{ n: string }>(
+    `select coalesce(max(sort_order), -1)::text as n
+       from categories where user_id = $1::uuid and kind = 'expense'`,
+    [userId],
+  );
+  await sql(
+    `insert into categories
+       (id, user_id, name, color, kind, sort_order, weekly_limit, food_group, food_bucket)
+     values ($1::uuid, $2::uuid, $3, $4, 'expense', $5, 0, null, null)`,
+    [
+      randomUUID(),
+      userId,
+      RESELL_LOSS_CATEGORY_NAME,
+      RESELL_LOSS_CATEGORY_COLOR,
+      asInt(maxOrder[0]?.n, -1) + 1,
+    ],
+  );
+}
+
+/** Seed the 2 default jars once per account; deletions afterwards stay deleted. */
+async function ensureDefaultJars(userId: string): Promise<void> {
+  const seeded = await sql<{ jars_seeded: boolean | string }>(
+    `select jars_seeded from user_settings where user_id = $1::uuid limit 1`,
+    [userId],
+  );
+  if (asBool(seeded[0]?.jars_seeded)) return;
+  for (const jar of DEFAULT_JARS) {
+    const exists = await sql<{ id: string }>(
+      `select id::text from savings_jars
+        where user_id = $1::uuid and lower(name) = lower($2)
+        limit 1`,
+      [userId, jar.name],
+    );
+    if (exists[0]) continue;
+    await sql(
+      `insert into savings_jars (id, user_id, name, color, balance, target_amount, sort_order)
+       values ($1::uuid, $2::uuid, $3, $4, 0, 0, $5)`,
+      [randomUUID(), userId, jar.name, jar.color, jar.sortOrder],
+    );
+  }
+  await sql(
+    `update user_settings set jars_seeded = true where user_id = $1::uuid`,
+    [userId],
+  );
 }
 
 async function ensureSpendCategories(userId: string): Promise<void> {
@@ -674,7 +946,9 @@ async function loadSettings(userId: string): Promise<UserSettings> {
             invest_amount, invest_name, food_month_limit,
             savings_goal_name, savings_goal_amount, savings_goal_saved,
             emergency_months, emergency_saved,
-            existing_savings_amount, existing_savings_note, budget_start_month
+            existing_savings_amount, existing_savings_note, budget_start_month,
+            debt_initial_amount, debt_remaining_amount, debt_monthly_target, debt_payday,
+            milestone_labels, side_split_debt, side_split_jar1, side_split_jar2, jars_seeded
        from user_settings where user_id = $1::uuid limit 1`,
     [userId],
   );
@@ -701,7 +975,8 @@ async function loadTransactions(
     `select t.id::text, t.date, t.type, t.amount, t.category_id::text,
             c.name as category_name, c.color as category_color, c.food_group, c.food_bucket,
             t.memo, t.is_reward, t.excluded_from_budget, t.card_id::text, cards.name as card_name,
-            t.prepaid, t.prepaid_source, t.prepaid_at, t.installment_months
+            t.prepaid, t.prepaid_source, t.prepaid_at, t.installment_months,
+            exists (select 1 from resell_items r where r.cost_tx_id = t.id) as resell_buy
        from transactions t
        join categories c on c.id = t.category_id
        left join cards on cards.id = t.card_id
@@ -723,7 +998,8 @@ async function loadCardBillingItems(
        from transactions t
       where t.user_id = $1::uuid
         and t.type = 'expense'
-        and t.excluded_from_budget = false
+        and (t.excluded_from_budget = false
+             or exists (select 1 from resell_items r where r.cost_tx_id = t.id))
         and t.card_id is not null
         and t.date >= $2 and t.date <= $3`,
     [userId, startDate, endDate],
@@ -754,18 +1030,205 @@ async function loadResists(
   end: string,
 ): Promise<ResistLog[]> {
   const rows = await sql<ResistRow>(
-    `select id::text, date, amount, memo
-       from resist_logs
-      where user_id = $1::uuid and date >= $2 and date <= $3
-      order by date desc, created_at desc`,
+    `select r.id::text, r.date, r.amount, r.memo,
+            r.allocation_kind, r.allocation_jar_id::text, r.allocation_amount,
+            j.name as allocation_jar_name
+       from resist_logs r
+       left join savings_jars j on j.id = r.allocation_jar_id
+      where r.user_id = $1::uuid and r.date >= $2 and r.date <= $3
+      order by r.date desc, r.created_at desc`,
     [userId, start, end],
   );
-  return rows.map((row) => ({
+  return rows.map(mapResist);
+}
+
+async function loadAllResists(userId: string): Promise<ResistLog[]> {
+  const rows = await sql<ResistRow>(
+    `select r.id::text, r.date, r.amount, r.memo,
+            r.allocation_kind, r.allocation_jar_id::text, r.allocation_amount,
+            j.name as allocation_jar_name
+       from resist_logs r
+       left join savings_jars j on j.id = r.allocation_jar_id
+      where r.user_id = $1::uuid
+      order by r.date desc, r.created_at desc`,
+    [userId],
+  );
+  return rows.map(mapResist);
+}
+
+async function loadSavingsJars(userId: string): Promise<SavingsJar[]> {
+  const [jarRows, entryRows] = await Promise.all([
+    sql<JarRow>(
+      `select id::text, name, color, balance, target_amount, sort_order, created_at
+         from savings_jars
+        where user_id = $1::uuid
+        order by sort_order, created_at, name`,
+      [userId],
+    ),
+    sql<JarEntryRow>(
+      `select id::text, jar_id::text, kind, amount, memo, date, source_kind, created_at
+         from jar_entries
+        where user_id = $1::uuid
+        order by date desc, created_at desc`,
+      [userId],
+    ),
+  ]);
+  const entriesByJar = new Map<string, JarEntry[]>();
+  for (const row of entryRows) {
+    const entry = mapJarEntry(row);
+    const list = entriesByJar.get(entry.jarId) ?? [];
+    list.push(entry);
+    entriesByJar.set(entry.jarId, list);
+  }
+  return jarRows.map((row) => {
+    const balance = Math.max(0, asInt(row.balance, 0));
+    const targetAmount = Math.max(0, asInt(row.target_amount, 0));
+    return {
+      id: row.id,
+      name: row.name,
+      color: row.color,
+      balance,
+      targetAmount,
+      ratio: targetAmount > 0 ? Math.min(1, balance / targetAmount) : 0,
+      sortOrder: asInt(row.sort_order, 0),
+      createdAt: isoFromDb(row.created_at),
+      entries: (entriesByJar.get(row.id) ?? []).slice(0, MAX_JAR_ENTRIES),
+    };
+  });
+}
+
+async function loadJarEntriesAll(userId: string): Promise<Array<JarEntry & { userId?: string }>> {
+  const rows = await sql<JarEntryRow>(
+    `select id::text, jar_id::text, kind, amount, memo, date, source_kind, created_at
+       from jar_entries
+      where user_id = $1::uuid
+      order by date asc, created_at asc`,
+    [userId],
+  );
+  return rows.map(mapJarEntry);
+}
+
+async function loadDebtRepaymentsAll(userId: string): Promise<DebtRepayment[]> {
+  const rows = await sql<DebtRepaymentRow>(
+    `select id::text, amount, date, memo, source_kind, created_at
+       from debt_repayments
+      where user_id = $1::uuid
+      order by date asc, created_at asc`,
+    [userId],
+  );
+  return rows.map(mapDebtRepayment);
+}
+
+async function loadBudgetAllocations(
+  userId: string,
+  periodKey: string,
+): Promise<{ map: Record<string, number>; updatedAt: string | null }> {
+  const rows = await sql<BudgetAllocationRow>(
+    `select bucket, amount, updated_at
+       from budget_allocations
+      where user_id = $1::uuid and period_key = $2`,
+    [userId, periodKey],
+  );
+  const map: Record<string, number> = {};
+  let updatedAt: string | null = null;
+  for (const row of rows) {
+    map[row.bucket] = Math.max(0, asInt(row.amount, 0));
+    const iso = isoFromDb(row.updated_at);
+    if (!updatedAt || iso > updatedAt) updatedAt = iso;
+  }
+  return { map, updatedAt };
+}
+
+function mapResell(row: ResellRow): ResellItem {
+  return {
     id: row.id,
-    date: row.date.slice(0, 10),
-    amount: asInt(row.amount, 0),
-    memo: row.memo ?? "",
-  }));
+    title: row.title,
+    costAmount: Math.max(0, asInt(row.cost_amount, 0)),
+    cardId: row.card_id,
+    cardName: row.card_name,
+    costTxId: row.cost_tx_id,
+    boughtAt: row.bought_at.slice(0, 10),
+    saleAmount:
+      row.sale_amount == null ? null : Math.max(0, asInt(row.sale_amount, 0)),
+    soldAt: row.sold_at ? row.sold_at.slice(0, 10) : null,
+    status: row.status === "sold" ? "sold" : "pending",
+    netProfit: row.net_profit == null ? null : asInt(row.net_profit, 0),
+    saleTxId: row.sale_tx_id,
+    createdAt: isoFromDb(row.created_at),
+  };
+}
+
+// 012에 additive로 추가된 resell_items는 이전에 012가 이미 적용된 DB(미리보기 등)에서도
+// 누락되지 않도록 프로세스당 1회 create if not exists 로 보장한다 (시드·데이터 변경 없음).
+let resellSchemaReady: Promise<void> | undefined;
+async function ensureResellSchema(): Promise<void> {
+  resellSchemaReady ??= (async () => {
+    await sql(
+      `create table if not exists resell_items (
+         id uuid primary key,
+         user_id uuid not null references accounts(id) on delete cascade,
+         title text not null,
+         cost_amount integer not null,
+         card_id uuid references cards(id) on delete set null,
+         cost_tx_id uuid references transactions(id) on delete set null,
+         bought_at text not null,
+         sale_amount integer,
+         sold_at text,
+         status text not null default 'pending',
+         net_profit integer,
+         sale_tx_id uuid references transactions(id) on delete set null,
+         created_at timestamptz not null default now(),
+         constraint resell_items_title_chk check (char_length(title) between 1 and 40),
+         constraint resell_items_cost_chk check (cost_amount > 0 and cost_amount <= 1000000000),
+         constraint resell_items_sale_chk check (sale_amount is null or (sale_amount >= 0 and sale_amount <= 1000000000)),
+         constraint resell_items_bought_chk check (bought_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+         constraint resell_items_sold_chk check (sold_at is null or sold_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+         constraint resell_items_status_chk check (status in ('pending', 'sold')),
+         constraint resell_items_net_chk check (net_profit is null or (net_profit >= -1000000000 and net_profit <= 1000000000))
+       )`,
+    );
+    await sql(
+      `create index if not exists resell_items_user_status_idx
+         on resell_items (user_id, status, bought_at desc, created_at desc)`,
+    );
+    await sql(
+      `create unique index if not exists resell_items_cost_tx_idx
+         on resell_items (cost_tx_id) where cost_tx_id is not null`,
+    );
+  })().catch((error: unknown) => {
+    resellSchemaReady = undefined;
+    throw error;
+  });
+  await resellSchemaReady;
+}
+
+async function loadResellItems(userId: string): Promise<ResellItem[]> {
+  await ensureResellSchema();
+  const rows = await sql<ResellRow>(
+    `select r.id::text, r.title, r.cost_amount, r.card_id::text, c.name as card_name,
+            r.cost_tx_id::text, r.bought_at, r.sale_amount, r.sold_at, r.status,
+            r.net_profit, r.sale_tx_id::text, r.created_at
+       from resell_items r
+       left join cards c on c.id = r.card_id
+      where r.user_id = $1::uuid
+      order by (r.status = 'pending') desc, r.bought_at desc, r.created_at desc`,
+    [userId],
+  );
+  return rows.map(mapResell);
+}
+
+async function loadSplitSideIncomeIds(userId: string): Promise<string[]> {
+  const rows = await sql<{ source_id: string }>(
+    `select distinct source_id::text as source_id
+       from debt_repayments
+      where user_id = $1::uuid and source_kind = 'side_split' and source_id is not null
+      union
+     select distinct source_id::text as source_id
+       from jar_entries
+      where user_id = $1::uuid and source_kind = 'side_split' and source_id is not null`,
+    [userId],
+  );
+  return rows.map((row) => row.source_id);
 }
 
 async function loadFixedCosts(userId: string, today: string): Promise<FixedCost[]> {
@@ -884,8 +1347,12 @@ function spendByCard(
   return cards
     .filter((card) => card.active)
     .map((card) => {
+      // 리셀 매입(resellBuy)은 생활비·예산에서는 빠지지만 카드 사용액·실적에는 그대로 센다.
       const cardMonthItems = monthItems.filter(
-        (t) => t.type === "expense" && countable(t) && t.cardId === card.id,
+        (t) =>
+          t.type === "expense" &&
+          (countable(t) || t.resellBuy) &&
+          t.cardId === card.id,
       );
       const cardBillingItems = billingItems.filter(
         (t) => t.cardId === card.id,
@@ -932,6 +1399,7 @@ function spendByCard(
         prepaidThisMonth: bill.prepaidThisMonth,
         prepaidDeduction: bill.prepaidDeduction,
         expectedIncluded: bill.expectedIncluded,
+        nextMonthExpected: Math.max(0, spent - bill.prepaidThisMonth),
         spent,
         remaining,
         ratio,
@@ -992,7 +1460,32 @@ export async function getDashboard(
   // spending is recorded normally, but budget/limit warnings stay off.
   const budgetActive = monthKeyFromDate(today) >= settings.budgetStartMonth;
 
-  const rangeStart = [week.start, prevWeek.start, month.start, prevMonth.start].sort()[0]!;
+  const historyMonths: Array<{
+    periodKey: string;
+    start: string;
+    end: string;
+    monthKey: string;
+    label: string;
+  }> = [];
+  let cursorMonth = { start: month.start, end: month.end, label: month.label };
+  for (let i = 0; i < 6; i += 1) {
+    historyMonths.unshift({
+      periodKey: cursorMonth.start,
+      start: cursorMonth.start,
+      end: cursorMonth.end,
+      monthKey: monthKeyFromDate(cursorMonth.start),
+      label: cursorMonth.label,
+    });
+    cursorMonth = previousBudgetMonthRange(cursorMonth.start, settings.monthStartDay);
+  }
+
+  const rangeStart = [
+    week.start,
+    prevWeek.start,
+    month.start,
+    prevMonth.start,
+    historyMonths[0]!.start,
+  ].sort()[0]!;
   const rangeEnd = [week.end, month.end, today].sort().at(-1)!;
   const prevMonthKey = monthKeyFromDate(prevMonth.start);
   const billingStartDate = `${addMonthsKey(prevMonthKey, -(MAX_INSTALLMENT_MONTHS - 1))}-01`;
@@ -1008,6 +1501,13 @@ export async function getDashboard(
     cheerPhotos,
     todayRecap,
     cardBillingItems,
+    resistAll,
+    savingsJars,
+    jarEntriesAll,
+    debtRepaymentsAll,
+    budgetAllocationData,
+    splitSideIncomeIds,
+    resellItems,
   ] = await Promise.all([
     loadTransactions(userId, rangeStart, rangeEnd),
     loadSubscriptions(userId, todayKeyKst()),
@@ -1020,6 +1520,13 @@ export async function getDashboard(
     loadCheerPhotos(userId),
     loadDailyRecap(userId, today),
     loadCardBillingItems(userId, billingStartDate, prevMonth.end),
+    loadAllResists(userId),
+    loadSavingsJars(userId),
+    loadJarEntriesAll(userId),
+    loadDebtRepaymentsAll(userId),
+    loadBudgetAllocations(userId, month.start),
+    loadSplitSideIncomeIds(userId),
+    loadResellItems(userId),
   ]);
 
   const inRange = (t: Transaction, start: string, end: string) =>
@@ -1195,6 +1702,115 @@ export async function getDashboard(
     (d): d is string => Boolean(d),
   );
   const monthPayday = paydayForMonth(year!, monthIndex! - 1, settings.payday);
+
+  // ---------- 참음 도감 · 빚 · 저금통 · 0원 예산 · 순자산 ----------
+  const inDateRange = (date: string, start: string, end: string) =>
+    date >= start && date <= end;
+  const resistTotal = resistAll.reduce((s, r) => s + r.amount, 0);
+  const monthResist = resistAll
+    .filter((r) => inDateRange(r.date, month.start, month.end))
+    .reduce((s, r) => s + r.amount, 0);
+  const resistCore = milestoneSummary(
+    resistTotal,
+    mergeMilestones(settings.milestoneLabels),
+  );
+  const resistSummary: ResistSummary = { ...resistCore, thisMonth: monthResist };
+
+  const debtState = {
+    initialAmount: settings.debtInitialAmount,
+    remainingAmount: settings.debtRemainingAmount,
+    monthlyTarget: settings.debtMonthlyTarget,
+    payday: settings.debtPayday,
+  };
+  const monthDebtRepaid = debtRepaymentsAll
+    .filter((r) => inDateRange(r.date, month.start, month.end))
+    .reduce((s, r) => s + r.amount, 0);
+  const debt: DebtSummary = {
+    initialAmount: debtState.initialAmount,
+    remainingAmount: debtState.remainingAmount,
+    monthlyTarget: debtState.monthlyTarget,
+    payday: debtState.payday,
+    repaidAmount: debtRepaidAmount(debtState),
+    progress: debtProgress(debtState),
+    milestone: debtMilestone(debtState),
+    monthsLeft: monthsToPayoff(debtState.remainingAmount, debtState.monthlyTarget),
+    payoffLabel: payoffLabel(debtState.remainingAmount, debtState.monthlyTarget, today),
+    repaidThisMonth: monthDebtRepaid,
+    repayments: [...debtRepaymentsAll].reverse().slice(0, MAX_DEBT_REPAYMENTS),
+  };
+
+  const monthJarAdded = jarEntriesAll
+    .filter((e) => inDateRange(e.date, month.start, month.end) && e.kind !== "withdraw")
+    .reduce((s, e) => s + e.amount, 0);
+
+  const allocationDefs: Array<{ id: string; label: string }> = [
+    { id: "living", label: "생활비" },
+    { id: "card", label: "카드결제" },
+    { id: "debt", label: "빚 갚기" },
+    ...savingsJars.map((jar) => ({ id: `jar:${jar.id}`, label: jar.name })),
+    { id: "savings", label: "저축" },
+  ];
+  const allocationBuckets: BudgetAllocationBucket[] = allocationDefs.map((def) => ({
+    ...def,
+    amount: budgetAllocationData.map[def.id] ?? 0,
+  }));
+  const allocationAssigned = allocationBuckets.reduce((s, b) => s + b.amount, 0);
+  const expectedSalaryIncome =
+    monthSalaryIncome > 0 ? monthSalaryIncome : settings.salaryAmount;
+  const expectedIncome =
+    expectedSalaryIncome + Math.max(0, sumIncome(monthItems) - monthSalaryIncome);
+  const budgetPlan: BudgetPlan = {
+    periodKey: month.start,
+    expectedIncome,
+    assigned: allocationAssigned,
+    unassigned: expectedIncome - allocationAssigned,
+    buckets: allocationBuckets,
+    updatedAt: budgetAllocationData.updatedAt,
+  };
+
+  const jarsTotalNow = savingsJars.reduce((s, jar) => s + jar.balance, 0);
+  const jarSignedAll = jarEntriesAll.reduce(
+    (s, e) => s + (e.kind === "withdraw" ? -e.amount : e.amount),
+    0,
+  );
+  const jarsBaseOffset = jarsTotalNow - jarSignedAll;
+  const netWorthPoints = historyMonths.map((hm) => {
+    const isCurrent = hm.periodKey === month.start;
+    const jarsAt =
+      jarsBaseOffset +
+      jarEntriesAll
+        .filter((e) => e.date <= hm.end)
+        .reduce((s, e) => s + (e.kind === "withdraw" ? -e.amount : e.amount), 0);
+    const debtAt = isCurrent
+      ? settings.debtRemainingAmount
+      : Math.max(
+          0,
+          settings.debtRemainingAmount +
+            debtRepaymentsAll
+              .filter((r) => r.date > hm.end)
+              .reduce((s, r) => s + r.amount, 0),
+        );
+    const savingsAt = savingsLogs
+      .filter((log) => log.periodKey <= hm.end)
+      .reduce(
+        (s, log) => s + log.savedAmount + log.investAmount + log.emergencyAmount,
+        0,
+      );
+    const cardAt = isCurrent
+      ? cardDueTotal
+      : billingTotalForMonth(cardBillingItems, hm.monthKey);
+    const monthNumber = Number(hm.monthKey.slice(5, 7));
+    return {
+      month: hm.monthKey,
+      label: `${monthNumber}월`,
+      jars: Math.max(0, jarsAt),
+      savings: savingsAt,
+      debt: debtAt,
+      card: Math.max(0, cardAt),
+    };
+  });
+  const netWorthHistory: NetWorthPoint[] = buildNetWorthSeries(netWorthPoints);
+
   const calendarDays = grid.map((date) => {
     const dayItem = (t: Transaction) => t.date === date && countable(t);
     const dayItems = items.filter(
@@ -1233,6 +1849,9 @@ export async function getDashboard(
       bill:
         subscriptions.some((sub) => sub.active && sub.billingDay === dayNum) ||
         fixedCosts.some((item) => item.active && item.billingDay === dayNum),
+      noSpend: date >= month.start && date <= today && expense === 0,
+      resist: resistAll.some((r) => r.date === date),
+      debtRepay: settings.debtPayday === dayNum,
     };
   });
 
@@ -1316,6 +1935,18 @@ export async function getDashboard(
     cardMonthTotal,
     unassignedCardSpend,
     resists,
+    resistAll,
+    resistTotal,
+    monthResist,
+    resistSummary,
+    debt,
+    savingsJars,
+    monthJarAdded,
+    monthDebtRepaid,
+    budgetPlan,
+    netWorthHistory,
+    splitSideIncomeIds,
+    resellItems,
     cheerPhotos,
     todayRecap,
     calendarDays,
@@ -1438,6 +2069,7 @@ export async function addTransaction(
     prepaidSource,
     prepaidAt,
     installmentMonths,
+    resellBuy: false,
   };
 }
 
@@ -1496,6 +2128,16 @@ export async function updateTransaction(
     [userId, id],
   );
   if (!existing[0]) throw new Error("내역을 찾을 수 없습니다.");
+  await ensureResellSchema();
+  const resellLinked = await sql<{ id: string }>(
+    `select id::text from resell_items
+      where user_id = $1::uuid and (cost_tx_id = $2::uuid or sale_tx_id = $2::uuid)
+      limit 1`,
+    [userId, id],
+  );
+  if (resellLinked[0]) {
+    throw new Error("리셀 항목에서 관리해 주세요. 금액·삭제는 리셀 정산에서 바꿀 수 있어요.");
+  }
   const prev = existing[0];
   const wasPrepaid = asBool(prev.prepaid);
   const date =
@@ -1664,6 +2306,16 @@ export async function bulkUpdateTransactions(
 
 export async function deleteTransaction(sub: string, id: string): Promise<void> {
   const userId = userIdFromSub(sub);
+  await ensureResellSchema();
+  const resellLinked = await sql<{ id: string }>(
+    `select id::text from resell_items
+      where user_id = $1::uuid and (cost_tx_id = $2::uuid or sale_tx_id = $2::uuid)
+      limit 1`,
+    [userId, id],
+  );
+  if (resellLinked[0]) {
+    throw new Error("리셀 항목에서 삭제해 주세요.");
+  }
   const rows = await sql<{ id: string }>(
     `delete from transactions
       where user_id = $1::uuid and id = $2::uuid
@@ -1680,6 +2332,28 @@ export async function updateSettings(
   const userId = userIdFromSub(sub);
   await ensureUserDefaults(userId);
   const current = await loadSettings(userId);
+  const splitProvided =
+    input.sideSplitDebt != null ||
+    input.sideSplitJar1 != null ||
+    input.sideSplitJar2 != null;
+  const nextSplit = {
+    debt:
+      input.sideSplitDebt == null
+        ? current.sideSplitDebt
+        : parseSplitPercent(input.sideSplitDebt, "빚 분배 비율"),
+    jar1:
+      input.sideSplitJar1 == null
+        ? current.sideSplitJar1
+        : parseSplitPercent(input.sideSplitJar1, "원필이 저금통 분배 비율"),
+    jar2:
+      input.sideSplitJar2 == null
+        ? current.sideSplitJar2
+        : parseSplitPercent(input.sideSplitJar2, "여행 저금통 분배 비율"),
+  };
+  if (splitProvided) {
+    const splitError = validateSideSplit(nextSplit);
+    if (splitError) throw new Error(splitError);
+  }
   const next: UserSettings = {
     monthStartDay:
       input.monthStartDay == null
@@ -1753,6 +2427,14 @@ export async function updateSettings(
       input.budgetStartMonth == null
         ? current.budgetStartMonth
         : parseBudgetStartMonth(input.budgetStartMonth),
+    debtInitialAmount: current.debtInitialAmount,
+    debtRemainingAmount: current.debtRemainingAmount,
+    debtMonthlyTarget: current.debtMonthlyTarget,
+    debtPayday: current.debtPayday,
+    milestoneLabels: current.milestoneLabels,
+    sideSplitDebt: nextSplit.debt,
+    sideSplitJar1: nextSplit.jar1,
+    sideSplitJar2: nextSplit.jar2,
   };
   await sql(
     `update user_settings set
@@ -1774,6 +2456,9 @@ export async function updateSettings(
         existing_savings_amount = $17,
         existing_savings_note = $18,
         budget_start_month = $19,
+        side_split_debt = $20,
+        side_split_jar1 = $21,
+        side_split_jar2 = $22,
         updated_at = now()
       where user_id = $1::uuid`,
     [
@@ -1796,6 +2481,9 @@ export async function updateSettings(
       next.existingSavingsAmount,
       next.existingSavingsNote,
       next.budgetStartMonth,
+      next.sideSplitDebt,
+      next.sideSplitJar1,
+      next.sideSplitJar2,
     ],
   );
   return next;
@@ -2054,31 +2742,992 @@ export async function deleteSubscription(sub: string, id: string): Promise<void>
 
 export async function addResist(
   sub: string,
-  input: { date?: string; amount?: unknown; memo?: unknown },
+  input: { date?: string; amount?: unknown; memo?: unknown; target?: unknown },
 ): Promise<void> {
   const userId = userIdFromSub(sub);
-  const date =
-    typeof input.date === "string" && isDateKey(input.date)
-      ? input.date
-      : todayKeyKst();
+  await ensureUserDefaults(userId);
+  const date = parseLocalDate(input.date);
   const amount = clampAmount(input.amount);
   const memo = clampMemo(input.memo);
+  const rawTarget = typeof input.target === "string" ? input.target.trim() : "";
+  const resistId = randomUUID();
+
+  if (rawTarget === "debt") {
+    await withTransaction(async (tx) => {
+      const rows = await tx<{ debt_remaining_amount: number | string }>(
+        `select debt_remaining_amount from user_settings
+          where user_id = $1::uuid for update`,
+        [userId],
+      );
+      const remaining = Math.max(0, asInt(rows[0]?.debt_remaining_amount, 0));
+      if (remaining <= 0) {
+        throw new Error("남은 빚이 없어요.");
+      }
+      const applied = Math.min(amount, remaining);
+      await tx(
+        `insert into resist_logs
+           (id, user_id, date, amount, memo, allocation_kind, allocation_jar_id, allocation_amount)
+         values ($1::uuid, $2::uuid, $3, $4, $5, 'debt', null, $6)`,
+        [resistId, userId, date, amount, memo, applied],
+      );
+      await tx(
+        `update user_settings
+            set debt_remaining_amount = $2, updated_at = now()
+          where user_id = $1::uuid`,
+        [userId, remaining - applied],
+      );
+      await tx(
+        `insert into debt_repayments
+           (id, user_id, amount, date, memo, source_kind, source_id)
+         values ($1::uuid, $2::uuid, $3, $4, $5, 'resist', $6::uuid)`,
+        [randomUUID(), userId, applied, date, memo || "참음이 빚으로", resistId],
+      );
+    });
+    return;
+  }
+
+  if (rawTarget && rawTarget !== "none") {
+    if (!UUID_RE.test(rawTarget)) throw new Error("저금통을 찾을 수 없습니다.");
+    await withTransaction(async (tx) => {
+      const rows = await tx<{ balance: number | string }>(
+        `select balance from savings_jars
+          where user_id = $1::uuid and id = $2::uuid for update`,
+        [userId, rawTarget],
+      );
+      if (!rows[0]) throw new Error("저금통을 찾을 수 없습니다.");
+      const balance = Math.max(0, asInt(rows[0].balance, 0));
+      const nextBalance = balance + amount;
+      if (nextBalance > MAX_AMOUNT) throw new Error("금액이 너무 큽니다.");
+      await tx(
+        `update savings_jars set balance = $3
+          where user_id = $1::uuid and id = $2::uuid`,
+        [userId, rawTarget, nextBalance],
+      );
+      await tx(
+        `insert into resist_logs
+           (id, user_id, date, amount, memo, allocation_kind, allocation_jar_id, allocation_amount)
+         values ($1::uuid, $2::uuid, $3, $4, $5, 'jar', $6::uuid, $7)`,
+        [resistId, userId, date, amount, memo, rawTarget, amount],
+      );
+      await tx(
+        `insert into jar_entries
+           (id, user_id, jar_id, kind, amount, memo, date, source_kind, source_id)
+         values ($1::uuid, $2::uuid, $3::uuid, 'resist', $4, $5, $6, 'resist', $7::uuid)`,
+        [randomUUID(), userId, rawTarget, amount, memo || "참음 적립", date, resistId],
+      );
+    });
+    return;
+  }
+
   await sql(
-    `insert into resist_logs (id, user_id, date, amount, memo)
-     values ($1::uuid, $2::uuid, $3, $4, $5)`,
-    [randomUUID(), userId, date, amount, memo],
+    `insert into resist_logs
+       (id, user_id, date, amount, memo, allocation_kind, allocation_jar_id, allocation_amount)
+     values ($1::uuid, $2::uuid, $3, $4, $5, 'none', null, 0)`,
+    [resistId, userId, date, amount, memo],
   );
 }
 
 export async function deleteResist(sub: string, id: string): Promise<void> {
   const userId = userIdFromSub(sub);
-  const rows = await sql<{ id: string }>(
-    `delete from resist_logs
-      where user_id = $1::uuid and id = $2::uuid
-      returning id::text`,
+  if (!id || !UUID_RE.test(id)) throw new Error("참은 기록을 찾을 수 없습니다.");
+  await withTransaction(async (tx) => {
+    const rows = await tx<ResistRow>(
+      `select id::text, date, amount, memo, allocation_kind,
+              allocation_jar_id::text, allocation_amount,
+              null::text as allocation_jar_name
+         from resist_logs
+        where user_id = $1::uuid and id = $2::uuid for update`,
+      [userId, id],
+    );
+    const row = rows[0];
+    if (!row) throw new Error("참은 기록을 찾을 수 없습니다.");
+    const applied = Math.max(0, asInt(row.allocation_amount, 0));
+    if (row.allocation_kind === "debt") {
+      const settingsRows = await tx<{
+        debt_initial_amount: number | string;
+        debt_remaining_amount: number | string;
+      }>(
+        `select debt_initial_amount, debt_remaining_amount from user_settings
+          where user_id = $1::uuid for update`,
+        [userId],
+      );
+      if (settingsRows[0] && applied > 0) {
+        const initial = Math.max(0, asInt(settingsRows[0].debt_initial_amount, 0));
+        const restored = Math.min(
+          initial,
+          Math.max(0, asInt(settingsRows[0].debt_remaining_amount, 0)) + applied,
+        );
+        await tx(
+          `update user_settings set debt_remaining_amount = $2, updated_at = now()
+            where user_id = $1::uuid`,
+          [userId, restored],
+        );
+      }
+      await tx(
+        `delete from debt_repayments
+          where user_id = $1::uuid and source_kind = 'resist' and source_id = $2::uuid`,
+        [userId, id],
+      );
+    } else if (row.allocation_kind === "jar" && row.allocation_jar_id && applied > 0) {
+      await tx(
+        `update savings_jars set balance = greatest(0, balance - $3)
+          where user_id = $1::uuid and id = $2::uuid`,
+        [userId, row.allocation_jar_id, applied],
+      );
+      await tx(
+        `delete from jar_entries
+          where user_id = $1::uuid and source_kind = 'resist' and source_id = $2::uuid`,
+        [userId, id],
+      );
+    }
+    await tx(`delete from resist_logs where user_id = $1::uuid and id = $2::uuid`, [
+      userId,
+      id,
+    ]);
+  });
+}
+
+export async function saveDebt(
+  sub: string,
+  input: {
+    initialAmount?: unknown;
+    remainingAmount?: unknown;
+    monthlyTarget?: unknown;
+    payday?: unknown;
+  },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const current = await loadSettings(userId);
+  const initialAmount =
+    input.initialAmount === undefined
+      ? current.debtInitialAmount
+      : clampAmount(input.initialAmount, true);
+  let remainingAmount =
+    input.remainingAmount === undefined
+      ? current.debtRemainingAmount
+      : clampAmount(input.remainingAmount, true);
+  if (remainingAmount > initialAmount) {
+    if (input.remainingAmount === undefined) remainingAmount = initialAmount;
+    else throw new Error("남은 빚은 처음 빚보다 클 수 없어요.");
+  }
+  const monthlyTarget =
+    input.monthlyTarget === undefined
+      ? current.debtMonthlyTarget
+      : clampAmount(input.monthlyTarget, true);
+  let payday: number | null;
+  if (input.payday === undefined) {
+    payday = current.debtPayday;
+  } else if (input.payday === null || input.payday === "") {
+    payday = null;
+  } else {
+    const n = Number(input.payday);
+    if (!Number.isInteger(n) || n < 1 || n > 31) {
+      throw new Error("빚 상환일은 1~31일 사이로 입력해 주세요.");
+    }
+    payday = n;
+  }
+  await sql(
+    `update user_settings set
+        debt_initial_amount = $2,
+        debt_remaining_amount = $3,
+        debt_monthly_target = $4,
+        debt_payday = $5,
+        updated_at = now()
+      where user_id = $1::uuid`,
+    [userId, initialAmount, remainingAmount, monthlyTarget, payday],
+  );
+}
+
+export async function addDebtRepayment(
+  sub: string,
+  input: { amount?: unknown; date?: unknown; memo?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const amount = clampAmount(input.amount);
+  const date = parseLocalDate(input.date);
+  const memo = clampMemo(input.memo);
+  await withTransaction(async (tx) => {
+    const rows = await tx<{ debt_remaining_amount: number | string }>(
+      `select debt_remaining_amount from user_settings
+        where user_id = $1::uuid for update`,
+      [userId],
+    );
+    const remaining = Math.max(0, asInt(rows[0]?.debt_remaining_amount, 0));
+    if (remaining <= 0) throw new Error("이미 완납했어요.");
+    if (amount > remaining) throw new Error("남은 빚보다 많이 갚을 수 없어요.");
+    const next = remainingAfterRepayment(remaining, amount);
+    await tx(
+      `update user_settings set debt_remaining_amount = $2, updated_at = now()
+        where user_id = $1::uuid`,
+      [userId, next],
+    );
+    await tx(
+      `insert into debt_repayments
+         (id, user_id, amount, date, memo, source_kind)
+       values ($1::uuid, $2::uuid, $3, $4, $5, 'manual')`,
+      [randomUUID(), userId, amount, date, memo],
+    );
+  });
+}
+
+export async function deleteDebtRepayment(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  if (!id || !UUID_RE.test(id)) throw new Error("상환 기록을 찾을 수 없습니다.");
+  await withTransaction(async (tx) => {
+    const rows = await tx<DebtRepaymentRow>(
+      `select id::text, amount, date, memo, source_kind, created_at
+         from debt_repayments
+        where user_id = $1::uuid and id = $2::uuid for update`,
+      [userId, id],
+    );
+    const row = rows[0];
+    if (!row) throw new Error("상환 기록을 찾을 수 없습니다.");
+    if (row.source_kind !== "manual") {
+      throw new Error("참음·분배로 기록된 상환은 참음 기록이나 분배에서 되돌려 주세요.");
+    }
+    const amount = Math.max(0, asInt(row.amount, 0));
+    const settingsRows = await tx<{
+      debt_initial_amount: number | string;
+      debt_remaining_amount: number | string;
+    }>(
+      `select debt_initial_amount, debt_remaining_amount from user_settings
+        where user_id = $1::uuid for update`,
+      [userId],
+    );
+    const initial = Math.max(0, asInt(settingsRows[0]?.debt_initial_amount, 0));
+    const restored = Math.min(
+      initial,
+      Math.max(0, asInt(settingsRows[0]?.debt_remaining_amount, 0)) + amount,
+    );
+    await tx(
+      `update user_settings set debt_remaining_amount = $2, updated_at = now()
+        where user_id = $1::uuid`,
+      [userId, restored],
+    );
+    await tx(`delete from debt_repayments where user_id = $1::uuid and id = $2::uuid`, [
+      userId,
+      id,
+    ]);
+  });
+}
+
+export async function addJar(
+  sub: string,
+  input: { name?: unknown; color?: unknown; targetAmount?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const name = clampName(input.name, JAR_NAME_MAX_LENGTH, "저금통 이름");
+  const color = parseColor(input.color, JAR_DEFAULT_COLOR);
+  const targetAmount =
+    input.targetAmount == null ? 0 : clampAmount(input.targetAmount, true);
+  const count = await sql<{ n: string }>(
+    `select count(*)::text as n from savings_jars where user_id = $1::uuid`,
+    [userId],
+  );
+  if (asInt(count[0]?.n, 0) >= MAX_JARS) {
+    throw new Error(`저금통은 ${MAX_JARS}개까지 만들 수 있습니다.`);
+  }
+  const maxOrder = await sql<{ n: string }>(
+    `select coalesce(max(sort_order), -1)::text as n
+       from savings_jars where user_id = $1::uuid`,
+    [userId],
+  );
+  await sql(
+    `insert into savings_jars
+       (id, user_id, name, color, balance, target_amount, sort_order)
+     values ($1::uuid, $2::uuid, $3, $4, 0, $5, $6)`,
+    [randomUUID(), userId, name, color, targetAmount, asInt(maxOrder[0]?.n, -1) + 1],
+  );
+}
+
+export async function updateJar(
+  sub: string,
+  input: { id?: unknown; name?: unknown; color?: unknown; targetAmount?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  const id = typeof input.id === "string" ? input.id : "";
+  if (!id || !UUID_RE.test(id)) throw new Error("저금통을 선택해 주세요.");
+  const rows = await sql<JarRow>(
+    `select id::text, name, color, balance, target_amount, sort_order, created_at
+       from savings_jars where user_id = $1::uuid and id = $2::uuid limit 1`,
     [userId, id],
   );
-  if (!rows[0]) throw new Error("참은 기록을 찾을 수 없습니다.");
+  if (!rows[0]) throw new Error("저금통을 찾을 수 없습니다.");
+  const current = rows[0];
+  const name =
+    input.name == null
+      ? current.name
+      : clampName(input.name, JAR_NAME_MAX_LENGTH, "저금통 이름");
+  const color = parseColor(input.color, current.color);
+  const targetAmount =
+    input.targetAmount == null
+      ? Math.max(0, asInt(current.target_amount, 0))
+      : clampAmount(input.targetAmount, true);
+  await sql(
+    `update savings_jars set name = $3, color = $4, target_amount = $5
+      where user_id = $1::uuid and id = $2::uuid`,
+    [userId, id, name, color, targetAmount],
+  );
+}
+
+export async function deleteJar(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  if (!id || !UUID_RE.test(id)) throw new Error("저금통을 선택해 주세요.");
+  const rows = await sql<{ id: string }>(
+    `delete from savings_jars where user_id = $1::uuid and id = $2::uuid returning id::text`,
+    [userId, id],
+  );
+  if (!rows[0]) throw new Error("저금통을 찾을 수 없습니다.");
+}
+
+export async function addJarEntry(
+  sub: string,
+  input: {
+    jarId?: unknown;
+    kind?: unknown;
+    amount?: unknown;
+    memo?: unknown;
+    date?: unknown;
+  },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const jarId = typeof input.jarId === "string" ? input.jarId : "";
+  if (!jarId || !UUID_RE.test(jarId)) throw new Error("저금통을 선택해 주세요.");
+  const kind = input.kind === "withdraw" ? "withdraw" : "deposit";
+  const amount = clampAmount(input.amount);
+  const memo = clampMemo(input.memo);
+  const date = parseLocalDate(input.date);
+  await withTransaction(async (tx) => {
+    const rows = await tx<{ balance: number | string }>(
+      `select balance from savings_jars
+        where user_id = $1::uuid and id = $2::uuid for update`,
+      [userId, jarId],
+    );
+    if (!rows[0]) throw new Error("저금통을 찾을 수 없습니다.");
+    const balance = Math.max(0, asInt(rows[0].balance, 0));
+    if (kind === "withdraw" && amount > balance) {
+      throw new Error("저금통 잔액보다 많이 꺼낼 수 없어요.");
+    }
+    const next = kind === "withdraw" ? balance - amount : balance + amount;
+    if (next > MAX_AMOUNT) throw new Error("금액이 너무 큽니다.");
+    await tx(
+      `update savings_jars set balance = $3
+        where user_id = $1::uuid and id = $2::uuid`,
+      [userId, jarId, next],
+    );
+    await tx(
+      `insert into jar_entries
+         (id, user_id, jar_id, kind, amount, memo, date, source_kind)
+       values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, 'manual')`,
+      [randomUUID(), userId, jarId, kind, amount, memo, date],
+    );
+  });
+}
+
+export async function deleteJarEntry(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  if (!id || !UUID_RE.test(id)) throw new Error("적립 기록을 찾을 수 없습니다.");
+  await withTransaction(async (tx) => {
+    const rows = await tx<JarEntryRow>(
+      `select id::text, jar_id::text, kind, amount, memo, date, source_kind, created_at
+         from jar_entries
+        where user_id = $1::uuid and id = $2::uuid for update`,
+      [userId, id],
+    );
+    const row = rows[0];
+    if (!row) throw new Error("적립 기록을 찾을 수 없습니다.");
+    if (row.source_kind !== "manual") {
+      throw new Error("참음·분배로 적립된 돈은 참음 기록이나 분배에서 되돌려 주세요.");
+    }
+    const amount = Math.max(0, asInt(row.amount, 0));
+    const isWithdraw = row.kind === "withdraw";
+    if (isWithdraw) {
+      await tx(
+        `update savings_jars set balance = least($4, balance + $3)
+          where user_id = $1::uuid and id = $2::uuid`,
+        [userId, row.jar_id, amount, MAX_AMOUNT],
+      );
+    } else {
+      await tx(
+        `update savings_jars set balance = greatest(0, balance - $3)
+          where user_id = $1::uuid and id = $2::uuid`,
+        [userId, row.jar_id, amount],
+      );
+    }
+    await tx(`delete from jar_entries where user_id = $1::uuid and id = $2::uuid`, [
+      userId,
+      id,
+    ]);
+  });
+}
+
+export async function processSideIncomeSplit(
+  sub: string,
+  input: { transactionId?: unknown; date?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const txId = typeof input.transactionId === "string" ? input.transactionId : "";
+  if (!txId || !UUID_RE.test(txId)) throw new Error("내역을 찾을 수 없습니다.");
+  const settings = await loadSettings(userId);
+  const split = {
+    debt: settings.sideSplitDebt,
+    jar1: settings.sideSplitJar1,
+    jar2: settings.sideSplitJar2,
+  };
+  const splitError = validateSideSplit(split);
+  if (splitError) throw new Error(splitError);
+  const date = parseLocalDate(input.date);
+
+  await withTransaction(async (tx) => {
+    const txRows = await tx<{
+      id: string;
+      type: string;
+      amount: number | string;
+      category_id: string;
+    }>(
+      `select id::text, type, amount, category_id::text
+         from transactions
+        where user_id = $1::uuid and id = $2::uuid for update`,
+      [userId, txId],
+    );
+    const item = txRows[0];
+    if (!item) throw new Error("내역을 찾을 수 없습니다.");
+    const catRows = await tx<{ name: string }>(
+      `select name from categories where user_id = $1::uuid and id = $2::uuid limit 1`,
+      [userId, item.category_id],
+    );
+    if (item.type !== "income" || catRows[0]?.name !== SIDE_INCOME_CATEGORY_NAME) {
+      throw new Error("부업 수입만 자동 분배할 수 있어요.");
+    }
+    const already = await tx<{ id: string }>(
+      `select id::text from debt_repayments
+        where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid
+        union all
+       select id::text from jar_entries
+        where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid
+        limit 1`,
+      [userId, txId],
+    );
+    if (already[0]) throw new Error("이미 분배한 부업 수입이에요.");
+
+    const jars = await tx<JarRow>(
+      `select id::text, name, color, balance, target_amount, sort_order, created_at
+         from savings_jars
+        where user_id = $1::uuid
+        order by sort_order, created_at, name
+        for update`,
+      [userId],
+    );
+    if (jars.length === 0) throw new Error("저금통이 필요해요.");
+    const jar1 = jars[0]!;
+    const jar2 = jars[1] ?? jars[0]!;
+
+    const amount = Math.max(0, asInt(item.amount, 0));
+    const parts = splitSideIncomeAmounts(amount, split);
+
+    const settingsRows = await tx<{ debt_remaining_amount: number | string }>(
+      `select debt_remaining_amount from user_settings
+        where user_id = $1::uuid for update`,
+      [userId],
+    );
+    const remaining = Math.max(0, asInt(settingsRows[0]?.debt_remaining_amount, 0));
+    const debtApplied = Math.min(parts.debt, remaining);
+    const leftover = parts.debt - debtApplied;
+    if (debtApplied > 0) {
+      await tx(
+        `update user_settings set debt_remaining_amount = $2, updated_at = now()
+          where user_id = $1::uuid`,
+        [userId, remaining - debtApplied],
+      );
+      await tx(
+        `insert into debt_repayments
+           (id, user_id, amount, date, memo, source_kind, source_id)
+         values ($1::uuid, $2::uuid, $3, $4, $5, 'side_split', $6::uuid)`,
+        [randomUUID(), userId, debtApplied, date, SIDE_INCOME_SPLIT_MEMO, txId],
+      );
+    }
+
+    const jar1Total = parts.jar1 + leftover;
+    const jar2Total = parts.jar2;
+    const applyJar = async (
+      jar: JarRow,
+      addAmount: number,
+      memo: string,
+    ): Promise<void> => {
+      const balance = Math.max(0, asInt(jar.balance, 0));
+      const next = balance + addAmount;
+      if (next > MAX_AMOUNT) throw new Error("금액이 너무 큽니다.");
+      await tx(
+        `update savings_jars set balance = $3
+          where user_id = $1::uuid and id = $2::uuid`,
+        [userId, jar.id, next],
+      );
+      await tx(
+        `insert into jar_entries
+           (id, user_id, jar_id, kind, amount, memo, date, source_kind, source_id)
+         values ($1::uuid, $2::uuid, $3::uuid, 'side_split', $4, $5, $6, 'side_split', $7::uuid)`,
+        [randomUUID(), userId, jar.id, addAmount, memo, date, txId],
+      );
+    };
+    if (jar1.id === jar2.id) {
+      const combined = jar1Total + jar2Total;
+      if (combined > 0) await applyJar(jar1, combined, SIDE_INCOME_SPLIT_MEMO);
+    } else {
+      if (jar1Total > 0) await applyJar(jar1, jar1Total, SIDE_INCOME_SPLIT_MEMO);
+      if (jar2Total > 0) await applyJar(jar2, jar2Total, SIDE_INCOME_SPLIT_MEMO);
+    }
+  });
+}
+
+// ---------- 리셀(되팔기) 순수익 정산 ----------
+
+/**
+ * 부업 수입 한 건을 빚 50% · 원필이 저금통 30% · 여행 저금통 20% 비율로
+ * 한 트랜잭션 안에서 분배한다. (수동 분배와 리셀 정산 자동 분배가 공유)
+ */
+async function applySideIncomeSplitTx(
+  tx: TxQuery,
+  userId: string,
+  sourceTxId: string,
+  rawAmount: number,
+  date: string,
+): Promise<void> {
+  const total = Math.max(0, asInt(rawAmount, 0));
+  if (total <= 0) return;
+  const settingsRows = await tx<{
+    side_split_debt: number | string;
+    side_split_jar1: number | string;
+    side_split_jar2: number | string;
+    debt_remaining_amount: number | string;
+  }>(
+    `select side_split_debt, side_split_jar1, side_split_jar2, debt_remaining_amount
+       from user_settings
+      where user_id = $1::uuid for update`,
+    [userId],
+  );
+  const setting = settingsRows[0];
+  const split = {
+    debt: asInt(setting?.side_split_debt, 50),
+    jar1: asInt(setting?.side_split_jar1, 30),
+    jar2: asInt(setting?.side_split_jar2, 20),
+  };
+  const splitError = validateSideSplit(split);
+  if (splitError) throw new Error(splitError);
+
+  const jars = await tx<JarRow>(
+    `select id::text, name, color, balance, target_amount, sort_order, created_at
+       from savings_jars
+      where user_id = $1::uuid
+      order by sort_order, created_at, name
+      for update`,
+    [userId],
+  );
+  if (jars.length === 0) throw new Error("저금통이 필요해요.");
+  const jar1 = jars[0]!;
+  const jar2 = jars[1] ?? jars[0]!;
+
+  const parts = splitSideIncomeAmounts(total, split);
+  const remaining = Math.max(0, asInt(setting?.debt_remaining_amount, 0));
+  const debtApplied = Math.min(parts.debt, remaining);
+  const leftover = parts.debt - debtApplied;
+  if (debtApplied > 0) {
+    await tx(
+      `update user_settings set debt_remaining_amount = $2, updated_at = now()
+        where user_id = $1::uuid`,
+      [userId, remaining - debtApplied],
+    );
+    await tx(
+      `insert into debt_repayments
+         (id, user_id, amount, date, memo, source_kind, source_id)
+       values ($1::uuid, $2::uuid, $3, $4, $5, 'side_split', $6::uuid)`,
+      [randomUUID(), userId, debtApplied, date, SIDE_INCOME_SPLIT_MEMO, sourceTxId],
+    );
+  }
+
+  const jar1Total = parts.jar1 + leftover;
+  const jar2Total = parts.jar2;
+  const applyJar = async (
+    jar: JarRow,
+    addAmount: number,
+    memo: string,
+  ): Promise<void> => {
+    const balance = Math.max(0, asInt(jar.balance, 0));
+    const next = balance + addAmount;
+    if (next > MAX_AMOUNT) throw new Error("금액이 너무 큽니다.");
+    await tx(
+      `update savings_jars set balance = $3
+        where user_id = $1::uuid and id = $2::uuid`,
+      [userId, jar.id, next],
+    );
+    await tx(
+      `insert into jar_entries
+         (id, user_id, jar_id, kind, amount, memo, date, source_kind, source_id)
+       values ($1::uuid, $2::uuid, $3::uuid, 'side_split', $4, $5, $6, 'side_split', $7::uuid)`,
+      [randomUUID(), userId, jar.id, addAmount, memo, date, sourceTxId],
+    );
+  };
+  if (jar1.id === jar2.id) {
+    const combined = jar1Total + jar2Total;
+    if (combined > 0) await applyJar(jar1, combined, SIDE_INCOME_SPLIT_MEMO);
+  } else {
+    if (jar1Total > 0) await applyJar(jar1, jar1Total, SIDE_INCOME_SPLIT_MEMO);
+    if (jar2Total > 0) await applyJar(jar2, jar2Total, SIDE_INCOME_SPLIT_MEMO);
+  }
+}
+
+/**
+ * 리셀 매입 등록: 지출 거래 하나(excluded_from_budget = true)와
+ * resell_items(pending) 행을 한 트랜잭션으로 만든다.
+ * 카드 사용액·실적은 resell_items.cost_tx_id 로 이어져 그대로 반영된다.
+ */
+export async function addResellBuy(
+  sub: string,
+  input: {
+    title?: unknown;
+    memo?: unknown;
+    amount?: unknown;
+    costAmount?: unknown;
+    categoryId?: unknown;
+    cardId?: unknown;
+    date?: unknown;
+    boughtAt?: unknown;
+  },
+): Promise<{ id: string; txId: string }> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const date = parseLocalDate(input.date ?? input.boughtAt);
+  const rawTitle =
+    typeof input.title === "string" && input.title.trim()
+      ? input.title
+      : typeof input.memo === "string" && input.memo.trim()
+        ? input.memo
+        : RESELL_BUY_MEMO_PREFIX;
+  const title = clampName(rawTitle, RESELL_TITLE_MAX_LENGTH, "품목명");
+  const costAmount = clampAmount(input.costAmount ?? input.amount);
+  const card = await requireCard(userId, input.cardId);
+  const categories = await loadCategories(userId);
+  const expenseCats = categories.filter(
+    (c) => c.kind === "expense" && c.name !== RESELL_LOSS_CATEGORY_NAME,
+  );
+  const requestedCat =
+    typeof input.categoryId === "string"
+      ? (expenseCats.find((c) => c.id === input.categoryId) ?? null)
+      : null;
+  const category =
+    requestedCat ??
+    expenseCats.find((c) => c.name === "쇼핑") ??
+    expenseCats[0];
+  if (!category) throw new Error("항목을 선택해 주세요.");
+  await ensureResellSchema();
+
+  const txId = randomUUID();
+  const itemId = randomUUID();
+  await withTransaction(async (tx) => {
+    await tx(
+      `insert into transactions
+         (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+          prepaid, prepaid_source, prepaid_at, installment_months)
+       values ($1::uuid, $2::uuid, $3, 'expense', $4, $5::uuid, $6, false, $7::uuid, true,
+               false, '', null, 1)`,
+      [txId, userId, date, costAmount, category.id, title, card?.id ?? null],
+    );
+    await tx(
+      `insert into resell_items
+         (id, user_id, title, cost_amount, card_id, cost_tx_id, bought_at, status)
+       values ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid, $7, 'pending')`,
+      [itemId, userId, title, costAmount, card?.id ?? null, txId, date],
+    );
+  });
+  return { id: itemId, txId };
+}
+
+/**
+ * 리셀 판매 정산: net_profit = saleAmount - cost_amount.
+ * - 순수익 > 0: 순수익만 '부업' 수입으로 기록. autoSplit이면 순수익만 50/30/20 자동 분배.
+ * - 손익 = 0: 수입·지출 기록 없이 sold로 마감.
+ * - 손실 < 0: '리셀 손실' 지출로 표시(생활비 예산에서는 제외).
+ */
+export async function settleResellSale(
+  sub: string,
+  input: {
+    id?: unknown;
+    saleAmount?: unknown;
+    soldAt?: unknown;
+    date?: unknown;
+    autoSplit?: unknown;
+  },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const id = typeof input.id === "string" ? input.id : "";
+  if (!id || !UUID_RE.test(id)) throw new Error("리셀 항목을 찾을 수 없습니다.");
+  const soldAt = parseLocalDate(input.soldAt ?? input.date);
+  const saleAmount = clampAmount(input.saleAmount, true);
+  const autoSplit = asBool(input.autoSplit);
+  await ensureResellSchema();
+
+  await withTransaction(async (tx) => {
+    const rows = await tx<ResellRow>(
+      `select r.id::text, r.title, r.cost_amount, r.card_id::text, c.name as card_name,
+              r.cost_tx_id::text, r.bought_at, r.sale_amount, r.sold_at, r.status,
+              r.net_profit, r.sale_tx_id::text, r.created_at
+         from resell_items r
+         left join cards c on c.id = r.card_id
+        where r.user_id = $1::uuid and r.id = $2::uuid
+        for update of r`,
+      [userId, id],
+    );
+    const item = rows[0];
+    if (!item) throw new Error("리셀 항목을 찾을 수 없습니다.");
+    if (item.status === "sold") throw new Error("이미 정산한 리셀 항목이에요.");
+
+    const cost = Math.max(0, asInt(item.cost_amount, 0));
+    const netProfit = saleAmount - cost;
+    let saleTxId: string | null = null;
+
+    if (netProfit > 0) {
+      const catRows = await tx<{ id: string }>(
+        `select id::text from categories
+          where user_id = $1::uuid and kind = 'income' and lower(name) = lower($2)
+          limit 1`,
+        [userId, SIDE_INCOME_CATEGORY_NAME],
+      );
+      if (!catRows[0]) throw new Error("부업 항목을 찾을 수 없어요.");
+      saleTxId = randomUUID();
+      await tx(
+        `insert into transactions
+           (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+            prepaid, prepaid_source, prepaid_at, installment_months)
+         values ($1::uuid, $2::uuid, $3, 'income', $4, $5::uuid, $6, false, null, false,
+                 false, '', null, 1)`,
+        [
+          saleTxId,
+          userId,
+          soldAt,
+          netProfit,
+          catRows[0].id,
+          `${RESELL_SALE_MEMO_PREFIX} · ${item.title}`.slice(0, 80),
+        ],
+      );
+      if (autoSplit) {
+        // 같은 수입이 이미 분배됐는지 확인 (새 거래라 보통 없음)
+        const already = await tx<{ id: string }>(
+          `select id::text from debt_repayments
+            where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid
+            union all
+           select id::text from jar_entries
+            where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid
+            limit 1`,
+          [userId, saleTxId],
+        );
+        if (!already[0]) {
+          await applySideIncomeSplitTx(tx, userId, saleTxId, netProfit, soldAt);
+        }
+      }
+    } else if (netProfit < 0) {
+      const catRows = await tx<{ id: string }>(
+        `select id::text from categories
+          where user_id = $1::uuid and kind = 'expense' and lower(name) = lower($2)
+          limit 1`,
+        [userId, RESELL_LOSS_CATEGORY_NAME],
+      );
+      let lossCatId = catRows[0]?.id;
+      if (!lossCatId) {
+        lossCatId = randomUUID();
+        const maxOrder = await tx<{ n: string }>(
+          `select coalesce(max(sort_order), -1)::text as n
+             from categories where user_id = $1::uuid and kind = 'expense'`,
+          [userId],
+        );
+        await tx(
+          `insert into categories
+             (id, user_id, name, color, kind, sort_order, weekly_limit, food_group, food_bucket)
+           values ($1::uuid, $2::uuid, $3, $4, 'expense', $5, 0, null, null)`,
+          [
+            lossCatId,
+            userId,
+            RESELL_LOSS_CATEGORY_NAME,
+            RESELL_LOSS_CATEGORY_COLOR,
+            asInt(maxOrder[0]?.n, -1) + 1,
+          ],
+        );
+      }
+      saleTxId = randomUUID();
+      await tx(
+        `insert into transactions
+           (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+            prepaid, prepaid_source, prepaid_at, installment_months)
+         values ($1::uuid, $2::uuid, $3, 'expense', $4, $5::uuid, $6, false, null, true,
+                 false, '', null, 1)`,
+        [
+          saleTxId,
+          userId,
+          soldAt,
+          -netProfit,
+          lossCatId,
+          `${RESELL_LOSS_MEMO_PREFIX} · ${item.title}`.slice(0, 80),
+        ],
+      );
+    }
+
+    await tx(
+      `update resell_items
+          set sale_amount = $3, sold_at = $4, status = 'sold', net_profit = $5,
+              sale_tx_id = $6::uuid
+        where user_id = $1::uuid and id = $2::uuid`,
+      [userId, id, saleAmount, soldAt, netProfit, saleTxId],
+    );
+  });
+}
+
+/**
+ * 리셀 항목 삭제 (정산 전·후 모두 안전).
+ * - 정산 전: 연결된 매입 거래(cost_tx_id)와 항목 삭제
+ * - 정산 후: 수입/손실 거래 삭제 + 자동·수동 분배된 빚·저금통 원장까지 정확히 복원
+ */
+export async function deleteResellItem(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  if (!id || !UUID_RE.test(id)) throw new Error("리셀 항목을 찾을 수 없습니다.");
+  await ensureResellSchema();
+  await withTransaction(async (tx) => {
+    const rows = await tx<ResellRow>(
+      `select id::text, title, cost_amount, card_id::text, null::text as card_name,
+              cost_tx_id::text, bought_at, sale_amount, sold_at, status, net_profit,
+              sale_tx_id::text, created_at
+         from resell_items
+        where user_id = $1::uuid and id = $2::uuid
+        for update`,
+      [userId, id],
+    );
+    const item = rows[0];
+    if (!item) throw new Error("리셀 항목을 찾을 수 없습니다.");
+
+    if (item.sale_tx_id) {
+      const splitDebt = await tx<{ id: string; amount: number | string }>(
+        `select id::text, amount from debt_repayments
+          where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid`,
+        [userId, item.sale_tx_id],
+      );
+      const splitJars = await tx<{ id: string; jar_id: string; amount: number | string }>(
+        `select id::text, jar_id::text, amount from jar_entries
+          where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid`,
+        [userId, item.sale_tx_id],
+      );
+      const debtBack = splitDebt.reduce((s, r) => s + Math.max(0, asInt(r.amount, 0)), 0);
+      if (debtBack > 0) {
+        await tx(
+          `update user_settings
+              set debt_remaining_amount = least($3, debt_remaining_amount + $2),
+                  updated_at = now()
+            where user_id = $1::uuid`,
+          [userId, debtBack, MAX_AMOUNT],
+        );
+      }
+      if (splitDebt.length > 0) {
+        await tx(
+          `delete from debt_repayments where user_id = $1::uuid and id = any($2::uuid[])`,
+          [userId, splitDebt.map((r) => r.id)],
+        );
+      }
+      for (const row of splitJars) {
+        await tx(
+          `update savings_jars set balance = greatest(0, balance - $3)
+            where user_id = $1::uuid and id = $2::uuid`,
+          [userId, row.jar_id, Math.max(0, asInt(row.amount, 0))],
+        );
+      }
+      if (splitJars.length > 0) {
+        await tx(
+          `delete from jar_entries where user_id = $1::uuid and id = any($2::uuid[])`,
+          [userId, splitJars.map((r) => r.id)],
+        );
+      }
+      await tx(
+        `delete from transactions where user_id = $1::uuid and id = $2::uuid`,
+        [userId, item.sale_tx_id],
+      );
+    }
+    if (item.cost_tx_id) {
+      await tx(
+        `delete from transactions where user_id = $1::uuid and id = $2::uuid`,
+        [userId, item.cost_tx_id],
+      );
+    }
+    await tx(`delete from resell_items where user_id = $1::uuid and id = $2::uuid`, [
+      userId,
+      id,
+    ]);
+  });
+}
+
+export async function saveMilestoneLabels(
+  sub: string,
+  input: { labels?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const labels = sanitizeMilestoneLabels(input.labels);
+  await sql(
+    `update user_settings set milestone_labels = $2::jsonb, updated_at = now()
+      where user_id = $1::uuid`,
+    [userId, JSON.stringify(labels)],
+  );
+}
+
+export async function setBudgetAllocations(
+  sub: string,
+  input: { periodKey?: unknown; allocations?: unknown },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const settings = await loadSettings(userId);
+  const today = todayKeyKst();
+  const periodKey =
+    typeof input.periodKey === "string" && isDateKey(input.periodKey)
+      ? input.periodKey
+      : budgetMonthRange(today, settings.monthStartDay).start;
+  const raw =
+    input.allocations &&
+    typeof input.allocations === "object" &&
+    !Array.isArray(input.allocations)
+      ? (input.allocations as Record<string, unknown>)
+      : {};
+  const jars = await loadSavingsJars(userId);
+  const validBuckets = new Set([
+    "living",
+    "card",
+    "debt",
+    "savings",
+    ...jars.map((jar) => `jar:${jar.id}`),
+  ]);
+  const entries = Object.entries(raw);
+  if (entries.length > 30) throw new Error("배분 항목이 너무 많습니다.");
+  const cleaned: Array<[string, number]> = [];
+  for (const [bucket, value] of entries) {
+    if (bucket.length < 1 || bucket.length > ALLOCATION_BUCKET_MAX_LENGTH) {
+      throw new Error("배분 항목을 확인해 주세요.");
+    }
+    if (!validBuckets.has(bucket)) throw new Error("배분 항목을 확인해 주세요.");
+    cleaned.push([bucket, clampAmount(value ?? 0, true)]);
+  }
+  await withTransaction(async (tx) => {
+    await tx(`delete from budget_allocations where user_id = $1::uuid and period_key = $2`, [
+      userId,
+      periodKey,
+    ]);
+    for (const [bucket, amount] of cleaned) {
+      await tx(
+        `insert into budget_allocations (id, user_id, period_key, bucket, amount)
+         values ($1::uuid, $2::uuid, $3, $4, $5)`,
+        [randomUUID(), userId, periodKey, bucket, amount],
+      );
+    }
+  });
 }
 
 export async function addFixedCost(

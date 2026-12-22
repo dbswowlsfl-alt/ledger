@@ -35,6 +35,26 @@ export type Transaction = {
   prepaidSource: string;
   prepaidAt: string | null;
   installmentMonths: number;
+  /** 리셀 매입 거래: 생활비·예산에서는 빠지지만 카드 사용액·실적에는 포함된다. */
+  resellBuy: boolean;
+};
+
+export type ResellStatus = "pending" | "sold";
+
+export type ResellItem = {
+  id: string;
+  title: string;
+  costAmount: number;
+  cardId: string | null;
+  cardName: string | null;
+  costTxId: string | null;
+  boughtAt: string;
+  saleAmount: number | null;
+  soldAt: string | null;
+  status: ResellStatus;
+  netProfit: number | null;
+  saleTxId: string | null;
+  createdAt: string;
 };
 
 export type CardAccount = {
@@ -79,6 +99,8 @@ export type CardSpend = {
   prepaidThisMonth: number;
   prepaidDeduction: number;
   expectedIncluded: number;
+  /** 총 쓴 금액 − 선결제한 금액 (includeExpectedBill 토글 반영) */
+  nextMonthExpected: number;
 };
 
 export type Subscription = {
@@ -104,11 +126,113 @@ export type FixedCost = {
   daysUntil: number;
 };
 
+export type ResistAllocationKind = "none" | "debt" | "jar";
+
 export type ResistLog = {
   id: string;
   date: string;
   amount: number;
   memo: string;
+  allocationKind: ResistAllocationKind;
+  allocationJarId: string | null;
+  allocationLabel: string;
+  allocationAmount: number;
+};
+
+export type SavingsJar = {
+  id: string;
+  name: string;
+  color: string;
+  balance: number;
+  targetAmount: number;
+  ratio: number;
+  sortOrder: number;
+  createdAt: string;
+  entries: JarEntry[];
+};
+
+export type JarEntryKind = "deposit" | "withdraw" | "resist" | "side_split";
+
+export type JarEntry = {
+  id: string;
+  jarId: string;
+  kind: JarEntryKind;
+  amount: number;
+  memo: string;
+  date: string;
+  sourceKind: string;
+  createdAt: string;
+};
+
+export type DebtRepaymentSource = "manual" | "resist" | "side_split";
+
+export type DebtRepayment = {
+  id: string;
+  amount: number;
+  date: string;
+  memo: string;
+  sourceKind: DebtRepaymentSource;
+  createdAt: string;
+};
+
+export type DebtMilestonePercent = 0 | 25 | 50 | 75 | 100;
+
+export type DebtSummary = {
+  initialAmount: number;
+  remainingAmount: number;
+  monthlyTarget: number;
+  payday: number | null;
+  repaidAmount: number;
+  progress: number;
+  milestone: DebtMilestonePercent;
+  monthsLeft: number | null;
+  payoffLabel: string;
+  repaidThisMonth: number;
+  repayments: DebtRepayment[];
+};
+
+export type MilestoneItem = {
+  amount: number;
+  label: string;
+  achieved: boolean;
+};
+
+export type ResistSummary = {
+  total: number;
+  thisMonth: number;
+  currentAmount: number | null;
+  currentLabel: string;
+  nextAmount: number | null;
+  nextLabel: string | null;
+  remainingToNext: number;
+  progressToNext: number;
+  headline: string;
+  items: MilestoneItem[];
+};
+
+export type BudgetAllocationBucket = {
+  id: string;
+  label: string;
+  amount: number;
+};
+
+export type BudgetPlan = {
+  periodKey: string;
+  expectedIncome: number;
+  assigned: number;
+  unassigned: number;
+  buckets: BudgetAllocationBucket[];
+  updatedAt: string | null;
+};
+
+export type NetWorthPoint = {
+  month: string;
+  label: string;
+  jars: number;
+  savings: number;
+  debt: number;
+  card: number;
+  netWorth: number;
 };
 
 export type PaydayCheck = {
@@ -158,6 +282,14 @@ export type UserSettings = {
   existingSavingsAmount: number;
   existingSavingsNote: string;
   budgetStartMonth: string;
+  debtInitialAmount: number;
+  debtRemainingAmount: number;
+  debtMonthlyTarget: number;
+  debtPayday: number | null;
+  milestoneLabels: Record<string, string>;
+  sideSplitDebt: number;
+  sideSplitJar1: number;
+  sideSplitJar2: number;
 };
 
 export type CategorySpend = {
@@ -270,6 +402,18 @@ export type Dashboard = {
   cardMonthTotal: number;
   unassignedCardSpend: number;
   resists: ResistLog[];
+  resistAll: ResistLog[];
+  resistTotal: number;
+  monthResist: number;
+  resistSummary: ResistSummary;
+  debt: DebtSummary;
+  savingsJars: SavingsJar[];
+  monthJarAdded: number;
+  monthDebtRepaid: number;
+  budgetPlan: BudgetPlan;
+  netWorthHistory: NetWorthPoint[];
+  splitSideIncomeIds: string[];
+  resellItems: ResellItem[];
   cheerPhotos: CheerPhoto[];
   todayRecap: DailyRecap;
   calendarDays: Array<{
@@ -281,6 +425,9 @@ export type Dashboard = {
     paydayAdjusted: boolean;
     cardDue: boolean;
     bill: boolean;
+    noSpend: boolean;
+    resist: boolean;
+    debtRepay: boolean;
   }>;
 };
 
@@ -343,6 +490,7 @@ export const DEFAULT_INCOME_CATEGORIES = [
 
 export const SALARY_CATEGORY_NAME = "월급";
 export const SIDE_INCOME_CATEGORY_NAME = "부업";
+export const RESELL_LOSS_CATEGORY_NAME = "리셀 손실";
 
 export const DEFAULT_INVEST_NAME = "ISA · S&P";
 
