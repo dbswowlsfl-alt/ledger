@@ -406,7 +406,7 @@ export function LedgerApp() {
   const [cardSheet, setCardSheet] = useState<string | "new" | null>(null);
   const [goalSheet, setGoalSheet] = useState<string | "new" | null>(null);
   const [moneyOpen, setMoneyOpen] = useState(false);
-  const [categorySheet, setCategorySheet] = useState<string | "new" | null>(null);
+  const [categorySheet, setCategorySheet] = useState<string | "new" | "new-income" | null>(null);
   const [billsOpen, setBillsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [authed, setAuthed] = useState(false);
@@ -857,6 +857,10 @@ export function LedgerApp() {
                   }
                   onOpenCard={(id) => setCardSheet(id)}
                   onAddCard={() => setCardSheet("new")}
+                  onOpenCategory={(id) => setCategorySheet(id)}
+                  onAddCategory={(kind) =>
+                    setCategorySheet(kind === "income" ? "new-income" : "new")
+                  }
                   onOpenBills={() => setBillsOpen(true)}
                   onToast={showToast}
                   onAddPhoto={async (dataUrl) =>
@@ -1733,7 +1737,10 @@ function TodayCardStrip({
           설정에서 관리
         </button>
       </div>
-      <div className="-mx-1 flex items-stretch gap-2 overflow-x-auto px-1 py-2">
+      <div
+        className="-mx-1 flex items-stretch gap-2 overflow-x-auto px-1 py-2"
+        data-no-swipe
+      >
         {cards.map((card) => {
           const tone: MeterTone =
             card.status === "over" ? "over" : card.status === "warn" ? "warn" : "green";
@@ -1853,18 +1860,108 @@ function TodayCardStrip({
   );
 }
 
-function categoryBadge(name: string) {
-  return (
-    CATEGORY_BADGE[name] ?? {
-      mark: name.slice(0, 1) || "·",
-      bg: "#F2F4F6",
-      fg: "#4E5968",
-    }
-  );
+const CATEGORY_COLOR_PALETTE = [
+  { label: "피치", color: "#E07A3D" },
+  { label: "버터", color: "#C9842A" },
+  { label: "스카이", color: "#3D7EA6" },
+  { label: "라벤더", color: "#7A5EA7" },
+  { label: "민트", color: "#2F9E6B" },
+  { label: "코럴", color: "#D4533E" },
+  { label: "세이지", color: "#5B8068" },
+  { label: "슬레이트", color: "#5B6B73" },
+  { label: "웜 샌드", color: "#B08A5A" },
+  { label: "티얼", color: "#4C8F8A" },
+] as const;
+
+function parseHexColor(color: string | null | undefined): [number, number, number] | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(color ?? "");
+  if (!match) return null;
+  const value = parseInt(match[1]!, 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-function CategoryBadge({ name, small }: { name: string; small?: boolean }) {
-  const badge = categoryBadge(name);
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return [h / 6, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hueToRgb = (offset: number) => {
+    const k = (offset + h * 12) % 12;
+    const a = s * Math.min(l, 1 - l);
+    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  };
+  return `#${[hueToRgb(0), hueToRgb(8), hueToRgb(4)]
+    .map((channel) =>
+      Math.round(channel * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`.toUpperCase();
+}
+
+/** 카테고리 기본색을 파스텔 배경과 읽기 쉬운 진한 글자색으로 파생한다. */
+function categoryTone(color: string | null | undefined): { bg: string; fg: string } {
+  const rgb = parseHexColor(color);
+  if (!rgb) return { bg: "#F2F4F6", fg: "#4E5968" };
+  const [h, s] = rgbToHsl(...rgb);
+  const bgS = Math.min(0.82, Math.max(0.18, s * 1.05 + 0.08));
+  const fgS = Math.min(0.6, Math.max(0.22, s * 0.9 + 0.05));
+  return {
+    bg: hslToHex(h, bgS, 0.9),
+    fg: hslToHex(h, fgS, 0.38),
+  };
+}
+
+function nearestPaletteColor(color: string): string {
+  const rgb = parseHexColor(color);
+  if (!rgb) return CATEGORY_COLOR_PALETTE[0].color;
+  let nearest: string = CATEGORY_COLOR_PALETTE[0].color;
+  let best = Number.POSITIVE_INFINITY;
+  for (const option of CATEGORY_COLOR_PALETTE) {
+    const other = parseHexColor(option.color);
+    if (!other) continue;
+    const distance =
+      (rgb[0] - other[0]) ** 2 + (rgb[1] - other[1]) ** 2 + (rgb[2] - other[2]) ** 2;
+    if (distance < best) {
+      best = distance;
+      nearest = option.color;
+    }
+  }
+  return nearest;
+}
+
+function categoryBadge(name: string, color?: string | null) {
+  const mapped = CATEGORY_BADGE[name];
+  const mark = mapped?.mark ?? (name.slice(0, 1) || "·");
+  if (color && parseHexColor(color)) {
+    return { mark, ...categoryTone(color) };
+  }
+  return mapped ?? { mark, bg: "#F2F4F6", fg: "#4E5968" };
+}
+
+function CategoryBadge({
+  name,
+  color,
+  small,
+}: {
+  name: string;
+  color?: string | null;
+  small?: boolean;
+}) {
+  const badge = categoryBadge(name, color);
   return (
     <span
       className={cn(
@@ -1918,7 +2015,7 @@ function LimitRow({ item, hide }: { item: CategorySpend; hide: boolean }) {
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-[13px]">
         <span className="flex items-center gap-2 font-medium text-[#191F28] dark:text-[#F2F4F6]">
-          <CategoryBadge name={item.name} />
+          <CategoryBadge name={item.name} color={item.color} />
           {item.name}
         </span>
         <span className={cn("font-medium", statusClass(item.status))}>
@@ -1989,7 +2086,7 @@ function TxList({
     <div className="overflow-hidden rounded-[18px] bg-white ring-1 ring-black/[0.05] dark:bg-[#1C212B] dark:ring-white/[0.06]">
       <ul className="divide-y divide-[#F2F4F6] dark:divide-[#2A303C]">
         {items.map((item) => {
-          const badge = categoryBadge(item.categoryName);
+          const badge = categoryBadge(item.categoryName, item.categoryColor);
           const title = txTitle(item);
           const selected = selectedIds?.has(item.id) ?? false;
           const subParts = [
@@ -2170,7 +2267,7 @@ function CategoryDonut({
             {slices.map((slice) => (
               <li key={slice.name} className="flex items-center justify-between gap-2 text-[12px]">
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <CategoryBadge name={slice.name} small />
+                  <CategoryBadge name={slice.name} color={slice.color} small />
                   <span className="truncate font-medium">{slice.name}</span>
                 </span>
                 <span className="shrink-0 font-semibold">
@@ -4239,7 +4336,7 @@ function StepQuickEntryModal({
       </p>
       <div className="grid min-w-0 grid-cols-3 gap-1.5">
         {cats.map((c) => {
-          const badge = categoryBadge(c.name);
+          const tone = categoryTone(c.color);
           return (
             <button
               key={c.id}
@@ -4247,7 +4344,7 @@ function StepQuickEntryModal({
               disabled={saving}
               onClick={() => chooseCategory(c.id)}
               className="flex h-12 min-w-0 items-center justify-center gap-1 rounded-2xl px-2 text-[12.5px] font-medium transition-transform active:scale-[0.97] disabled:opacity-60"
-              style={{ background: badge.bg, color: badge.fg }}
+              style={{ background: tone.bg, color: tone.fg }}
             >
               <span className="min-w-0 truncate">{c.name}</span>
             </button>
@@ -4921,7 +5018,7 @@ function QuickAddDetailModal({
                     : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1C212B] dark:text-[#C5CDD6]",
                 )}
               >
-                <CategoryBadge name={c.name} small />
+                <CategoryBadge name={c.name} color={c.color} small />
                 <span className="min-w-0 truncate">{c.name}</span>
               </button>
             ))}
@@ -5752,6 +5849,16 @@ function TodayTab({
   onOpenBills: () => void;
 }) {
   const [pane, setPane] = useState<"today" | "goals">("today");
+  const [paneMotion, setPaneMotion] = useState<"from-left" | "from-right">("from-left");
+  const paneRootRef = useRef<HTMLDivElement | null>(null);
+  const paneTouchRef = useRef<{
+    startX: number;
+    startY: number;
+    startedAt: number;
+    tracking: boolean;
+  } | null>(null);
+  const suppressPaneClickRef = useRef(false);
+  const suppressPaneClickTimerRef = useRef<number | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -5844,8 +5951,128 @@ function TodayTab({
     }
   }
 
+  useEffect(() => {
+    return () => {
+      if (suppressPaneClickTimerRef.current != null) {
+        window.clearTimeout(suppressPaneClickTimerRef.current);
+      }
+    };
+  }, []);
+
+  function switchPane(next: "today" | "goals") {
+    if (next === pane) return;
+    setPaneMotion(next === "goals" ? "from-right" : "from-left");
+    setPane(next);
+    if (next === "goals" && selectMode) exitSelect();
+  }
+
+  function canStartPaneSwipe(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    if (
+      target.closest(
+        "input, textarea, select, [contenteditable='true'], [role='slider'], [role='dialog'], [data-no-swipe]",
+      )
+    ) {
+      return false;
+    }
+    const root = paneRootRef.current;
+    let node: Element | null = target;
+    while (node && node !== root) {
+      const style = window.getComputedStyle(node);
+      if (style.overflowX === "auto" || style.overflowX === "scroll") {
+        return false;
+      }
+      node = node.parentElement;
+    }
+    return true;
+  }
+
+  function suppressNextPaneClick() {
+    suppressPaneClickRef.current = true;
+    if (suppressPaneClickTimerRef.current != null) {
+      window.clearTimeout(suppressPaneClickTimerRef.current);
+    }
+    suppressPaneClickTimerRef.current = window.setTimeout(() => {
+      suppressPaneClickRef.current = false;
+      suppressPaneClickTimerRef.current = null;
+    }, 350);
+  }
+
+  function handlePaneTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (e.touches.length !== 1 || !canStartPaneSwipe(e.target)) {
+      paneTouchRef.current = null;
+      return;
+    }
+    const touch = e.touches[0];
+    if (!touch) return;
+    paneTouchRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startedAt: Date.now(),
+      tracking: true,
+    };
+  }
+
+  function handlePaneTouchMove(e: React.TouchEvent<HTMLDivElement>) {
+    const gesture = paneTouchRef.current;
+    if (!gesture?.tracking) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+      gesture.tracking = false;
+      return;
+    }
+    if (Date.now() - gesture.startedAt > 900) {
+      gesture.tracking = false;
+    }
+  }
+
+  function handlePaneTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+    const gesture = paneTouchRef.current;
+    paneTouchRef.current = null;
+    if (!gesture?.tracking) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+    const elapsed = Date.now() - gesture.startedAt;
+    if (elapsed > 800 || Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.4) {
+      return;
+    }
+    if (dx < 0 && pane === "today") {
+      suppressNextPaneClick();
+      switchPane("goals");
+    } else if (dx > 0 && pane === "goals") {
+      suppressNextPaneClick();
+      switchPane("today");
+    }
+  }
+
+  function handlePaneClickCapture(e: React.MouseEvent<HTMLDivElement>) {
+    if (!suppressPaneClickRef.current) return;
+    suppressPaneClickRef.current = false;
+    if (suppressPaneClickTimerRef.current != null) {
+      window.clearTimeout(suppressPaneClickTimerRef.current);
+      suppressPaneClickTimerRef.current = null;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   return (
-    <div className="space-y-3">
+    <div
+      ref={paneRootRef}
+      className="space-y-3"
+      onTouchStart={handlePaneTouchStart}
+      onTouchMove={handlePaneTouchMove}
+      onTouchEnd={handlePaneTouchEnd}
+      onTouchCancel={() => {
+        paneTouchRef.current = null;
+      }}
+      onClickCapture={handlePaneClickCapture}
+    >
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
         {(
           [
@@ -5856,10 +6083,7 @@ function TodayTab({
           <button
             key={item.id}
             type="button"
-            onClick={() => {
-              setPane(item.id);
-              if (item.id !== "today" && selectMode) exitSelect();
-            }}
+            onClick={() => switchPane(item.id)}
             className={cn(
               "rounded-xl py-2 text-[13px] font-medium",
               pane === item.id
@@ -5872,6 +6096,13 @@ function TodayTab({
         ))}
       </div>
 
+      <div
+        key={pane}
+        className={cn(
+          "space-y-3",
+          paneMotion === "from-right" ? "ledger-pane-from-right" : "ledger-pane-from-left",
+        )}
+      >
       {pane === "goals" ? (
         <>
           <GoalsPane
@@ -6164,6 +6395,7 @@ function TodayTab({
           )}
         </>
       )}
+      </div>
 
       {selectMode ? (
         <BulkActionBar
@@ -7248,6 +7480,8 @@ function SettingsTab({
   onSave,
   onOpenCard,
   onAddCard,
+  onOpenCategory,
+  onAddCategory,
   onOpenBills,
   onAddPhoto,
   onDeletePhoto,
@@ -7263,6 +7497,8 @@ function SettingsTab({
   onSave: (body: Record<string, unknown>) => void;
   onOpenCard: (id: string) => void;
   onAddCard: () => void;
+  onOpenCategory: (id: string) => void;
+  onAddCategory: (kind: TxType) => void;
   onOpenBills: () => void;
   onAddPhoto: (dataUrl: string) => Promise<PostResult | null>;
   onDeletePhoto: (id: string) => Promise<PostResult | null>;
@@ -7278,6 +7514,8 @@ function SettingsTab({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cards = dash.cards ?? [];
   const photos = dash.cheerPhotos ?? [];
+  const expenseCategories = selectableExpenseCategories(dash.categories);
+  const incomeCategories = dash.categories.filter((category) => category.kind === "income");
   const [paydayDraft, setPaydayDraft] = useState(String(dash.settings.payday));
   const [quoteEditorOpen, setQuoteEditorOpen] = useState(false);
   const [quoteDrafts, setQuoteDrafts] = useState<Record<RecapTone, string[]>>(() =>
@@ -7508,6 +7746,57 @@ function SettingsTab({
             <span className="text-[12px] text-[#8B95A1]">고정비와 구독 관리·추가</span>
             <span className="shrink-0 text-[12px] font-medium text-[#1F9D6A]">관리</span>
           </button>
+        </div>
+      </AccordionSection>
+
+      <AccordionSection
+        title="카테고리 관리"
+        summary={`지출 ${expenseCategories.length} · 수입 ${incomeCategories.length}`}
+        defaultOpen
+      >
+        <div className="space-y-3 rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+          {([
+            { kind: "expense" as const, label: "지출", items: expenseCategories },
+            { kind: "income" as const, label: "수입", items: incomeCategories },
+          ]).map((group) => (
+            <div key={group.kind}>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+                  {group.label}
+                </p>
+                <button
+                  type="button"
+                  className="shrink-0 text-[12px] font-medium text-[#1F9D6A]"
+                  onClick={() => onAddCategory(group.kind)}
+                >
+                  + 추가
+                </button>
+              </div>
+              {group.items.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {group.items.map((category) => {
+                    const tone = categoryTone(category.color);
+                    return (
+                      <button
+                        key={category.id}
+                        type="button"
+                        aria-label={`${category.name} 카테고리 편집`}
+                        className="min-h-9 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-transform active:scale-[0.97]"
+                        style={{ background: tone.bg, color: tone.fg }}
+                        onClick={() => onOpenCategory(category.id)}
+                      >
+                        {category.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[12px] text-[#8B95A1]">
+                  아직 {group.label} 카테고리가 없어요.
+                </p>
+              )}
+            </div>
+          ))}
         </div>
       </AccordionSection>
 
@@ -8437,73 +8726,162 @@ function CategorySheet({
   onAction,
 }: {
   open: boolean;
-  categoryId: string | "new" | null;
+  categoryId: string | "new" | "new-income" | null;
   dash: Dashboard;
   onClose: () => void;
   onAction: (body: Record<string, unknown>) => void;
 }) {
-  const category = dash.categories.find((item) => item.id === categoryId) ?? null;
+  const isNew = categoryId === "new" || categoryId === "new-income";
+  const category = !isNew && categoryId
+    ? (dash.categories.find((item) => item.id === categoryId) ?? null)
+    : null;
+  const isIncome = category ? category.kind === "income" : categoryId === "new-income";
   const [name, setName] = useState("");
+  const [color, setColor] = useState<string>(CATEGORY_COLOR_PALETTE[0].color);
   const [limit, setLimit] = useState("");
   const [bucket, setBucket] = useState<FoodBucket | "">("");
 
   useEffect(() => {
     if (!open) return;
-    const current = dash.categories.find((item) => item.id === categoryId) ?? null;
+    const current =
+      categoryId && categoryId !== "new" && categoryId !== "new-income"
+        ? (dash.categories.find((item) => item.id === categoryId) ?? null)
+        : null;
+    const nextIsIncome =
+      current?.kind === "income" || categoryId === "new-income";
     setName(current?.name ?? "");
+    setColor(
+      current?.color ??
+        (nextIsIncome ? CATEGORY_COLOR_PALETTE[4].color : CATEGORY_COLOR_PALETTE[0].color),
+    );
     setLimit(toManWonInput(current?.weeklyLimit || 0));
     setBucket(current?.foodBucket ?? "");
     // Reset when the sheet opens for a category, not on every dashboard refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, categoryId]);
 
+  const selectedPalette = nearestPaletteColor(color);
+  const previewTone = categoryTone(color);
+
   return (
-    <AnimatedModal open={open} onClose={onClose} ariaLabel={category ? category.name : "항목 추가"}>
-      <ModalShell title={category ? category.name : "항목 추가"} onClose={onClose}>
-        <Field label="항목 이름">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 간식" />
+    <AnimatedModal
+      open={open}
+      onClose={onClose}
+      ariaLabel={category ? `${category.name} 편집` : "항목 추가"}
+    >
+      <ModalShell
+        title={category ? category.name : "항목 추가"}
+        subtitle={isIncome ? "수입 카테고리" : "지출 카테고리"}
+        onClose={onClose}
+      >
+        <Field label="이름">
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={isIncome ? "예: 상여금" : "예: 간식"}
+            maxLength={20}
+            aria-label="항목 이름"
+          />
         </Field>
-        <Field label="주간 한도">
-          <ManWonInput value={limit} onChange={setLimit} />
-        </Field>
+
         <div>
-          <p className="mb-1.5 text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">식비 구분</p>
-          <div className="grid grid-cols-3 gap-1">
-            {BUCKET_OPTIONS.map((opt) => (
-              <button
-                key={opt.id || "none"}
-                type="button"
-                onClick={() => setBucket(opt.id)}
-                className={cn(
-                  "rounded-xl py-2 text-[12px] font-medium",
-                  bucket === opt.id
-                    ? "bg-[#2DB87E] text-white"
-                    : "bg-[#F4F5F7] text-[#4E5968] dark:bg-[#1C212B]",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">색상</p>
+            <span
+              className="max-w-[55%] truncate rounded-full px-3 py-1 text-[12px] font-medium"
+              style={{ background: previewTone.bg, color: previewTone.fg }}
+            >
+              {name.trim() || (isIncome ? "수입 항목" : "지출 항목")}
+            </span>
+          </div>
+          <div
+            className="grid grid-cols-5 gap-2"
+            role="group"
+            aria-label="카테고리 색상 선택"
+          >
+            {CATEGORY_COLOR_PALETTE.map((option) => {
+              const selected =
+                selectedPalette.toLowerCase() === option.color.toLowerCase();
+              const tone = categoryTone(option.color);
+              return (
+                <button
+                  key={option.color}
+                  type="button"
+                  aria-label={`${option.label} 색상`}
+                  aria-pressed={selected}
+                  title={option.label}
+                  className={cn(
+                    "grid h-10 place-items-center rounded-2xl transition-transform active:scale-95",
+                    selected
+                      ? "ring-2 ring-[#191F28] ring-offset-2 dark:ring-[#F2F4F6] dark:ring-offset-[#171A21]"
+                      : "ring-1 ring-black/[0.06] dark:ring-white/[0.08]",
+                  )}
+                  style={{ background: tone.bg, color: tone.fg }}
+                  onClick={() => setColor(option.color)}
+                >
+                  {selected ? <Check className="size-4" strokeWidth={3} /> : null}
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {!isIncome ? (
+          <>
+            <Field label="주간 한도">
+              <ManWonInput value={limit} onChange={setLimit} />
+            </Field>
+            <div>
+              <p className="mb-1.5 text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">식비 구분</p>
+              <div className="grid grid-cols-3 gap-1">
+                {BUCKET_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id || "none"}
+                    type="button"
+                    onClick={() => setBucket(opt.id)}
+                    className={cn(
+                      "rounded-xl py-2 text-[12px] font-medium",
+                      bucket === opt.id
+                        ? "bg-[#2DB87E] text-white"
+                        : "bg-[#F4F5F7] text-[#4E5968] dark:bg-[#1C212B]",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        ) : null}
+
         <Button
           type="button"
           className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => {
+            const common = { name, color };
             onAction(
               category
                 ? {
                     action: "update_category",
                     id: category.id,
-                    name,
-                    weeklyLimit: parseManWonInput(limit) ?? 0,
-                    foodBucket: bucket || null,
+                    ...common,
+                    ...(category.kind === "expense"
+                      ? {
+                          weeklyLimit: parseManWonInput(limit) ?? 0,
+                          foodBucket: bucket || null,
+                        }
+                      : {}),
                   }
                 : {
                     action: "add_category",
-                    name,
-                    weeklyLimit: parseManWonInput(limit) ?? 0,
-                    foodBucket: bucket || null,
+                    kind: isIncome ? "income" : "expense",
+                    ...common,
+                    ...(isIncome
+                      ? {}
+                      : {
+                          weeklyLimit: parseManWonInput(limit) ?? 0,
+                          foodBucket: bucket || null,
+                        }),
                   },
             );
             onClose();
@@ -8843,7 +9221,7 @@ function TxModal({
                   : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1C212B] dark:text-[#C5CDD6]",
               )}
             >
-              <CategoryBadge name={c.name} small />
+              <CategoryBadge name={c.name} color={c.color} small />
               {c.name}
             </button>
           ))}
