@@ -27,6 +27,8 @@ export type Transaction = {
   foodGroup: FoodGroup | null;
   foodBucket: FoodBucket | null;
   memo: string;
+  /** 품목 (예: 닭가슴살). 기존 거래는 빈 문자열로 읽힌다. */
+  item: string;
   isReward: boolean;
   excludedFromBudget: boolean;
   cardId: string | null;
@@ -37,6 +39,31 @@ export type Transaction = {
   installmentMonths: number;
   /** 리셀 매입 거래: 생활비·예산에서는 빠지지만 카드 사용액·실적에는 포함된다. */
   resellBuy: boolean;
+};
+
+export type QuickPreset = {
+  id: string;
+  kind: TxType;
+  amount: number;
+  categoryId: string;
+  categoryName: string;
+  categoryColor: string;
+  cardId: string | null;
+  cardName: string | null;
+  memo: string;
+  item: string;
+  createdAt: string;
+};
+
+/** 같은 kind+amount+사용처가 2회 이상일 때 '자주 쓰는 내역' 등록을 제안한다. */
+export type PresetSuggestion = {
+  kind: TxType;
+  amount: number;
+  categoryId: string;
+  cardId: string | null;
+  memo: string;
+  item: string;
+  count: number;
 };
 
 export type ResellStatus = "pending" | "sold";
@@ -429,6 +456,7 @@ export type Dashboard = {
   netWorthHistory: NetWorthPoint[];
   splitSideIncomeIds: string[];
   resellItems: ResellItem[];
+  quickPresets: QuickPreset[];
   cheerPhotos: CheerPhoto[];
   todayRecap: DailyRecap;
   calendarDays: Array<{
@@ -503,6 +531,8 @@ export const DEFAULT_INCOME_CATEGORIES = [
   { name: "기타수입", color: "#3d7ea6" },
 ];
 
+/** 새 지출 카테고리 선택 목록에서 숨기는 이름 (기존 거래 조회·통계는 유지). */
+export const HIDDEN_EXPENSE_CATEGORY_NAMES: readonly string[] = ["쿠팡"];
 export const SALARY_CATEGORY_NAME = "월급";
 export const SIDE_INCOME_CATEGORY_NAME = "부업";
 export const RESELL_LOSS_CATEGORY_NAME = "리셀 손실";

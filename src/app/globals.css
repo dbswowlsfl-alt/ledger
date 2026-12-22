@@ -155,19 +155,27 @@
   textarea {
     font-variant-numeric: tabular-nums;
   }
-  /* iOS Safari 의 date 입력은 고유 최소 폭이 있어 모달을 가로로 밀어낸다. */
+  /* iOS Safari 의 date 입력은 고유 최소 폭이 있어 모달을 가로로 밀어낸다.
+     appearance: none 이후 날짜 텍스트가 위쪽 모서리로 쏠리는 버그는 flex 중앙 정렬로 고친다. */
   input[type="date"],
   input[type="month"] {
-    display: block;
+    display: flex;
+    align-items: center;
     width: 100%;
     min-width: 0;
     max-width: 100%;
+    line-height: 1.25;
     -webkit-appearance: none;
     appearance: none;
   }
   input[type="date"]::-webkit-date-and-time-value,
   input[type="month"]::-webkit-date-and-time-value {
+    display: flex;
+    align-items: center;
     text-align: left;
+    min-height: 100%;
+    padding: 0;
+    margin: 0;
   }
   ::selection {
     background: color-mix(in srgb, var(--ledger-green) 18%, white);
@@ -283,6 +291,20 @@ html {
 }
 .ledger-toast {
   animation: ledger-toast 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ledger-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.ledger-step-panel {
+  animation: ledger-step-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (display-mode: borderless),

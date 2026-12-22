@@ -8,6 +8,7 @@ import {
   addFixedCost,
   addJar,
   addJarEntry,
+  addQuickPreset,
   addResellBuy,
   addResist,
   addSavingsGoal,
@@ -23,11 +24,13 @@ import {
   deleteFixedCost,
   deleteJar,
   deleteJarEntry,
+  deleteQuickPreset,
   deleteResellItem,
   deleteResist,
   deleteSavingsGoal,
   deleteSubscription,
   deleteTransaction,
+  findPresetSuggestion,
   getDashboard,
   processSideIncomeSplit,
   reopenDay,
@@ -72,9 +75,18 @@ export async function POST(request: Request) {
 
   try {
     let createdId: string | undefined;
+    let presetSuggestion: Awaited<ReturnType<typeof findPresetSuggestion>> | undefined;
     if (action === "add_tx") {
       const created = await addTransaction(viewer.sub, body);
       createdId = created.id;
+      presetSuggestion = await findPresetSuggestion(viewer.sub, {
+        kind: created.type,
+        amount: created.amount,
+        memo: created.memo,
+        item: created.item,
+        categoryId: created.categoryId,
+        cardId: created.cardId,
+      });
     } else if (action === "update_tx") {
       await updateTransaction(viewer.sub, body);
     } else if (action === "delete_tx") {
@@ -155,6 +167,11 @@ export async function POST(request: Request) {
       await addCardPayback(viewer.sub, body);
     } else if (action === "delete_card_payback") {
       await deleteCardPayback(viewer.sub, String(body.id ?? ""));
+    } else if (action === "add_quick_preset") {
+      const created = await addQuickPreset(viewer.sub, body);
+      createdId = created.id;
+    } else if (action === "delete_quick_preset") {
+      await deleteQuickPreset(viewer.sub, String(body.id ?? ""));
     } else if (action === "add_resell_buy") {
       const created = await addResellBuy(viewer.sub, body);
       createdId = created.id;
@@ -167,7 +184,12 @@ export async function POST(request: Request) {
     }
     const data = await getDashboard(viewer.sub, date);
     // 새로 만든 기록 id를 함께 돌려줘 바로 기록 토스트의 "되돌리기"가 기존 삭제 API를 쓸 수 있게 한다.
-    return jsonOk(createdId ? { ...data, createdId } : data);
+    // add_tx 뒤에는 같은 금액·사용처 2회 이상 감지 결과(presetSuggestion)도 함께 돌려준다.
+    return jsonOk({
+      ...data,
+      ...(createdId ? { createdId } : {}),
+      ...(presetSuggestion ? { presetSuggestion } : {}),
+    });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "저장하지 못했습니다.";
