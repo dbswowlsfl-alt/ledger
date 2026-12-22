@@ -1,4 +1,4 @@
--- PR #10: 통짜 빚 트래커, 목적별 저금통, 0원 예산 배분, 참음 도감, 부업 자동 분배.
+-- PR #10: 통짜 빚 트래커, 목적별 저금통, 0원 예산 배분, 참음 도감, 부업 자동 분배, 리셀 순수익 정산.
 -- 100% additive: only new columns (with defaults) and new tables. Rollback-safe with 2412a7d.
 
 -- ---------------------------------------------------------------------------
@@ -141,7 +141,7 @@ select gen_random_uuid(), a.id, seed.name, seed.color, 0, 0, seed.sort_order
   cross join (
     values
       ('원필이 저금통', '#E91E8C', 0),
-      ('여행 저금통', '#0D8A63', 1)
+      ('여행 저금통', '#22C55E', 1)
   ) as seed(name, color, sort_order)
  where not exists (
    select 1 from savings_jars j
@@ -149,3 +149,41 @@ select gen_random_uuid(), a.id, seed.name, seed.color, 0, 0, seed.sort_order
  );
 
 update user_settings set jars_seeded = true where jars_seeded = false;
+
+-- ---------------------------------------------------------------------------
+-- 리셀(되팔기) 매입·판매 순수익 정산
+-- 매입 거래는 excluded_from_budget = true로 기록해 생활비·예산 경고에서 빠지지만,
+-- resell_items.cost_tx_id 로 연결되어 카드 사용액·실적 계산에는 그대로 남는다.
+-- ---------------------------------------------------------------------------
+create table if not exists resell_items (
+  id uuid primary key,
+  user_id uuid not null references accounts(id) on delete cascade,
+  title text not null,
+  cost_amount integer not null,
+  card_id uuid references cards(id) on delete set null,
+  cost_tx_id uuid references transactions(id) on delete set null,
+  bought_at text not null,
+  sale_amount integer,
+  sold_at text,
+  status text not null default 'pending',
+  net_profit integer,
+  sale_tx_id uuid references transactions(id) on delete set null,
+  created_at timestamptz not null default now(),
+  constraint resell_items_title_chk check (char_length(title) between 1 and 40),
+  constraint resell_items_cost_chk check (cost_amount > 0 and cost_amount <= 1000000000),
+  constraint resell_items_sale_chk check (sale_amount is null or (sale_amount >= 0 and sale_amount <= 1000000000)),
+  constraint resell_items_bought_chk check (bought_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+  constraint resell_items_sold_chk check (sold_at is null or sold_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+  constraint resell_items_status_chk check (status in ('pending', 'sold')),
+  constraint resell_items_net_chk check (net_profit is null or (net_profit >= -1000000000 and net_profit <= 1000000000))
+);
+
+create index if not exists resell_items_user_status_idx
+  on resell_items (user_id, status, bought_at desc, created_at desc);
+
+create unique index if not exists resell_items_cost_tx_idx
+  on resell_items (cost_tx_id)
+  where cost_tx_id is not null;
+
+-- 기존 기본 저금통 색상이 예전 딥 에메랄드면 새 잔디 그린으로 맞춘다 (재실행 idempotent).
+update savings_jars set color = '#22C55E' where color = '#0D8A63';

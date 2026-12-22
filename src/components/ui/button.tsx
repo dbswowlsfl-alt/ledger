@@ -8,13 +8,13 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(17,20,24,0.06),0_2px_6px_rgba(13,138,99,0.22)] hover:bg-[#0A7050] hover:shadow-[0_1px_2px_rgba(17,20,24,0.05),0_3px_10px_rgba(13,138,99,0.28)] active:shadow-[0_1px_2px_rgba(17,20,24,0.04)] dark:hover:bg-[#0F9C74]",
+          "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(25,31,40,0.08),0_2px_6px_rgba(25,31,40,0.10)] hover:bg-[var(--ledger-primary-press)] active:shadow-[0_1px_2px_rgba(25,31,40,0.05)]",
         outline:
-          "border-border/80 bg-white text-foreground shadow-[0_1px_2px_rgba(17,20,24,0.03)] hover:bg-[#F2F4F6] hover:text-foreground aria-expanded:bg-[#F2F4F6] dark:border-[#27303D] dark:bg-[#161B24] dark:hover:bg-[#1B222D] dark:hover:text-[#E8EDF2]",
+          "border-border/80 bg-white text-foreground shadow-[0_1px_2px_rgba(17,20,24,0.03)] hover:bg-[#F2F4F6] hover:text-foreground aria-expanded:bg-[#F2F4F6] dark:border-[#27303D] dark:bg-[#161B24] dark:hover:bg-[#1B222D] dark:hover:text-[#F2F4F6]",
         secondary:
-          "bg-[#F2F4F6] text-[#111418] shadow-[inset_0_0_0_1px_rgba(25,31,40,0.04)] hover:bg-[#EBEEF2] aria-expanded:bg-[#EBEEF2]",
+          "bg-[#F2F4F6] text-[#191F28] shadow-[inset_0_0_0_1px_rgba(25,31,40,0.04)] hover:bg-[#EBEEF2] aria-expanded:bg-[#EBEEF2]",
         ghost:
-          "text-[#4E5968] hover:bg-[#F2F4F6] hover:text-[#111418] aria-expanded:bg-[#F2F4F6]",
+          "text-[#4E5968] hover:bg-[#F2F4F6] hover:text-[#191F28] aria-expanded:bg-[#F2F4F6]",
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/15 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
         link: "text-primary underline-offset-4 hover:underline",

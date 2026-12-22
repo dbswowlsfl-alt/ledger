@@ -86,10 +86,10 @@ export function AuthGate({
       <div
         className={cn(
           "flex min-h-full flex-1 items-center justify-center",
-          framed ? "bg-white" : "bg-[#F2F4F6]",
+          "bg-white dark:bg-[#0E1117]",
         )}
       >
-        <Loader2 className="size-6 animate-spin text-[#0D8A63]" />
+        <Loader2 className="size-6 animate-spin text-[var(--ledger-accent-text)]" />
       </div>
     );
   }
@@ -102,11 +102,11 @@ export function AuthGate({
     <div
       className={cn(
         "flex min-h-full flex-1 items-center justify-center",
-        framed ? "bg-white p-6" : "bg-[#F2F4F6] px-4 py-8",
+        framed ? "bg-white p-6 dark:bg-[#0E1117]" : "bg-white px-4 py-8 dark:bg-[#0E1117]",
       )}
     >
-      <div className="w-full max-w-[360px] rounded-[28px] bg-white px-6 py-8 shadow-[0_8px_28px_rgba(25,31,40,0.08)] ring-1 ring-black/[0.03] dark:border dark:border-[#27303D] dark:bg-[#161B24]">
-        <p className="text-[26px] font-extrabold tracking-tight text-[#111418] dark:text-[#F2F4F6]">
+      <div className="w-full max-w-[360px] rounded-[28px] bg-white px-6 py-8 shadow-[0_8px_28px_rgba(25,31,40,0.08)] ring-1 ring-black/[0.04] dark:border dark:border-[#27303D] dark:bg-[#161B24]">
+        <p className="text-[26px] font-extrabold tracking-tight text-[#191F28] dark:text-[#F2F4F6]">
           COTD
         </p>
         <p className="mt-1 text-[12px] font-medium tracking-tight text-[#8B95A1]">
@@ -128,7 +128,7 @@ export function AuthGate({
             className={cn(
               "rounded-xl py-2 text-[13px] font-semibold",
               mode === "login"
-                ? "bg-white text-[#111418] shadow-sm dark:bg-[#1B222D] dark:text-[#E8EDF2]"
+                ? "bg-white text-[#191F28] shadow-sm dark:bg-[#1B222D] dark:text-[#E8EDF2]"
                 : "text-[#8B95A1]",
             )}
           >
@@ -143,7 +143,7 @@ export function AuthGate({
             className={cn(
               "rounded-xl py-2 text-[13px] font-semibold",
               mode === "register"
-                ? "bg-white text-[#111418] shadow-sm dark:bg-[#1B222D] dark:text-[#E8EDF2]"
+                ? "bg-white text-[#191F28] shadow-sm dark:bg-[#1B222D] dark:text-[#E8EDF2]"
                 : "text-[#8B95A1]",
             )}
           >
@@ -184,7 +184,7 @@ export function AuthGate({
           <Button
             type="submit"
             disabled={busy}
-            className="h-12 w-full rounded-2xl bg-[#0D8A63] text-[15px] font-bold text-white hover:bg-[#0A7050]"
+            className="h-12 w-full rounded-2xl bg-[var(--ledger-primary)] text-[15px] font-bold text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           >
             {busy ? (
               <Loader2 className="size-4 animate-spin" />

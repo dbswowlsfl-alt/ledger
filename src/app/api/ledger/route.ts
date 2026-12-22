@@ -7,6 +7,7 @@ import {
   addFixedCost,
   addJar,
   addJarEntry,
+  addResellBuy,
   addResist,
   addSavingsGoal,
   addSubscription,
@@ -20,6 +21,7 @@ import {
   deleteFixedCost,
   deleteJar,
   deleteJarEntry,
+  deleteResellItem,
   deleteResist,
   deleteSavingsGoal,
   deleteSubscription,
@@ -30,6 +32,7 @@ import {
   saveDebt,
   saveMilestoneLabels,
   saveSavingsLog,
+  settleResellSale,
   setBudgetAllocations,
   updateCard,
   updateCategory,
@@ -146,6 +149,13 @@ export async function POST(request: Request) {
       await saveMilestoneLabels(viewer.sub, body);
     } else if (action === "set_budget_allocations") {
       await setBudgetAllocations(viewer.sub, body);
+    } else if (action === "add_resell_buy") {
+      const created = await addResellBuy(viewer.sub, body);
+      createdId = created.id;
+    } else if (action === "settle_resell_sale") {
+      await settleResellSale(viewer.sub, body);
+    } else if (action === "delete_resell_item") {
+      await deleteResellItem(viewer.sub, String(body.id ?? ""));
     } else {
       return jsonError("알 수 없는 요청입니다.");
     }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { accountIdFromSub } from "@/lib/account-store";
 import { CARD_BENEFIT_MAX_LENGTH } from "@/lib/benefit-tags";
-import { sql, withTransaction } from "@/lib/db";
+import { sql, withTransaction, type TxQuery } from "@/lib/db";
 import {
   MAX_INSTALLMENT_MONTHS,
   addMonthsKey,
@@ -36,6 +36,7 @@ import {
   DEFAULT_INVEST_NAME,
   SALARY_CATEGORY_NAME,
   SIDE_INCOME_CATEGORY_NAME,
+  RESELL_LOSS_CATEGORY_NAME,
   CARD_COLORS,
   type BudgetAllocationBucket,
   type BudgetPlan,
@@ -56,6 +57,7 @@ import {
   type LimitStatus,
   type NetWorthPoint,
   type PaydayCheck,
+  type ResellItem,
   type ResistLog,
   type ResistSummary,
   type SavingsGoal,
@@ -100,10 +102,15 @@ const MAX_JAR_ENTRIES = 60;
 const MAX_DEBT_REPAYMENTS = 60;
 const DEFAULT_JARS: Array<{ name: string; color: string; sortOrder: number }> = [
   { name: "원필이 저금통", color: "#E91E8C", sortOrder: 0 },
-  { name: "여행 저금통", color: "#0D8A63", sortOrder: 1 },
+  { name: "여행 저금통", color: "#22C55E", sortOrder: 1 },
 ];
 const JAR_NAME_MAX_LENGTH = 30;
-const JAR_DEFAULT_COLOR = "#0D8A63";
+const JAR_DEFAULT_COLOR = "#22C55E";
+const RESELL_TITLE_MAX_LENGTH = 40;
+const RESELL_BUY_MEMO_PREFIX = "리셀 매입";
+const RESELL_SALE_MEMO_PREFIX = "리셀 순수익";
+const RESELL_LOSS_MEMO_PREFIX = "리셀 손실";
+const RESELL_LOSS_CATEGORY_COLOR = "#F04452";
 const ALLOCATION_BUCKET_MAX_LENGTH = 60;
 const SIDE_INCOME_SPLIT_MEMO = "부업 자동 분배";
 const FOOD_GROUPS = new Set<FoodGroup>(["eat_out", "delivery", "grocery", "cafe"]);
@@ -331,6 +338,23 @@ type TxRow = {
   prepaid_source: string;
   prepaid_at: string | Date | null;
   installment_months: number | string;
+  resell_buy?: boolean | string | null;
+};
+
+type ResellRow = {
+  id: string;
+  title: string;
+  cost_amount: number | string;
+  card_id: string | null;
+  card_name: string | null;
+  cost_tx_id: string | null;
+  bought_at: string;
+  sale_amount: number | string | null;
+  sold_at: string | null;
+  status: string;
+  net_profit: number | string | null;
+  sale_tx_id: string | null;
+  created_at: string | Date;
 };
 
 type CardRow = {
@@ -566,6 +590,7 @@ function mapTx(row: TxRow): Transaction {
     prepaidSource: (row.prepaid_source ?? "").trim(),
     prepaidAt: row.prepaid_at ? isoFromDb(row.prepaid_at) : null,
     installmentMonths: clampInstallmentMonths(row.installment_months),
+    resellBuy: asBool(row.resell_buy ?? false),
   };
 }
 
@@ -724,6 +749,7 @@ export async function ensureUserDefaults(userId: string): Promise<void> {
   if (asInt(existing[0]?.n, 0) > 0) {
     await ensureIncomeCategories(userId);
     await ensureSpendCategories(userId);
+    await ensureResellLossCategory(userId);
     await ensureDefaultJars(userId);
     return;
   }
@@ -757,7 +783,36 @@ export async function ensureUserDefaults(userId: string): Promise<void> {
     );
     order += 1;
   }
+  await ensureResellLossCategory(userId);
   await ensureDefaultJars(userId);
+}
+
+/** 리셀 손실 표시용 지출 항목을 계정당 한 번만 만든다. */
+async function ensureResellLossCategory(userId: string): Promise<void> {
+  const rows = await sql<{ id: string }>(
+    `select id::text from categories
+      where user_id = $1::uuid and kind = 'expense' and lower(name) = lower($2)
+      limit 1`,
+    [userId, RESELL_LOSS_CATEGORY_NAME],
+  );
+  if (rows[0]) return;
+  const maxOrder = await sql<{ n: string }>(
+    `select coalesce(max(sort_order), -1)::text as n
+       from categories where user_id = $1::uuid and kind = 'expense'`,
+    [userId],
+  );
+  await sql(
+    `insert into categories
+       (id, user_id, name, color, kind, sort_order, weekly_limit, food_group, food_bucket)
+     values ($1::uuid, $2::uuid, $3, $4, 'expense', $5, 0, null, null)`,
+    [
+      randomUUID(),
+      userId,
+      RESELL_LOSS_CATEGORY_NAME,
+      RESELL_LOSS_CATEGORY_COLOR,
+      asInt(maxOrder[0]?.n, -1) + 1,
+    ],
+  );
 }
 
 /** Seed the 2 default jars once per account; deletions afterwards stay deleted. */
@@ -920,7 +975,8 @@ async function loadTransactions(
     `select t.id::text, t.date, t.type, t.amount, t.category_id::text,
             c.name as category_name, c.color as category_color, c.food_group, c.food_bucket,
             t.memo, t.is_reward, t.excluded_from_budget, t.card_id::text, cards.name as card_name,
-            t.prepaid, t.prepaid_source, t.prepaid_at, t.installment_months
+            t.prepaid, t.prepaid_source, t.prepaid_at, t.installment_months,
+            exists (select 1 from resell_items r where r.cost_tx_id = t.id) as resell_buy
        from transactions t
        join categories c on c.id = t.category_id
        left join cards on cards.id = t.card_id
@@ -942,7 +998,8 @@ async function loadCardBillingItems(
        from transactions t
       where t.user_id = $1::uuid
         and t.type = 'expense'
-        and t.excluded_from_budget = false
+        and (t.excluded_from_budget = false
+             or exists (select 1 from resell_items r where r.cost_tx_id = t.id))
         and t.card_id is not null
         and t.date >= $2 and t.date <= $3`,
     [userId, startDate, endDate],
@@ -1082,6 +1139,39 @@ async function loadBudgetAllocations(
   return { map, updatedAt };
 }
 
+function mapResell(row: ResellRow): ResellItem {
+  return {
+    id: row.id,
+    title: row.title,
+    costAmount: Math.max(0, asInt(row.cost_amount, 0)),
+    cardId: row.card_id,
+    cardName: row.card_name,
+    costTxId: row.cost_tx_id,
+    boughtAt: row.bought_at.slice(0, 10),
+    saleAmount:
+      row.sale_amount == null ? null : Math.max(0, asInt(row.sale_amount, 0)),
+    soldAt: row.sold_at ? row.sold_at.slice(0, 10) : null,
+    status: row.status === "sold" ? "sold" : "pending",
+    netProfit: row.net_profit == null ? null : asInt(row.net_profit, 0),
+    saleTxId: row.sale_tx_id,
+    createdAt: isoFromDb(row.created_at),
+  };
+}
+
+async function loadResellItems(userId: string): Promise<ResellItem[]> {
+  const rows = await sql<ResellRow>(
+    `select r.id::text, r.title, r.cost_amount, r.card_id::text, c.name as card_name,
+            r.cost_tx_id::text, r.bought_at, r.sale_amount, r.sold_at, r.status,
+            r.net_profit, r.sale_tx_id::text, r.created_at
+       from resell_items r
+       left join cards c on c.id = r.card_id
+      where r.user_id = $1::uuid
+      order by (r.status = 'pending') desc, r.bought_at desc, r.created_at desc`,
+    [userId],
+  );
+  return rows.map(mapResell);
+}
+
 async function loadSplitSideIncomeIds(userId: string): Promise<string[]> {
   const rows = await sql<{ source_id: string }>(
     `select distinct source_id::text as source_id
@@ -1212,8 +1302,12 @@ function spendByCard(
   return cards
     .filter((card) => card.active)
     .map((card) => {
+      // 리셀 매입(resellBuy)은 생활비·예산에서는 빠지지만 카드 사용액·실적에는 그대로 센다.
       const cardMonthItems = monthItems.filter(
-        (t) => t.type === "expense" && countable(t) && t.cardId === card.id,
+        (t) =>
+          t.type === "expense" &&
+          (countable(t) || t.resellBuy) &&
+          t.cardId === card.id,
       );
       const cardBillingItems = billingItems.filter(
         (t) => t.cardId === card.id,
@@ -1368,6 +1462,7 @@ export async function getDashboard(
     debtRepaymentsAll,
     budgetAllocationData,
     splitSideIncomeIds,
+    resellItems,
   ] = await Promise.all([
     loadTransactions(userId, rangeStart, rangeEnd),
     loadSubscriptions(userId, todayKeyKst()),
@@ -1386,6 +1481,7 @@ export async function getDashboard(
     loadDebtRepaymentsAll(userId),
     loadBudgetAllocations(userId, month.start),
     loadSplitSideIncomeIds(userId),
+    loadResellItems(userId),
   ]);
 
   const inRange = (t: Transaction, start: string, end: string) =>
@@ -1805,6 +1901,7 @@ export async function getDashboard(
     budgetPlan,
     netWorthHistory,
     splitSideIncomeIds,
+    resellItems,
     cheerPhotos,
     todayRecap,
     calendarDays,
@@ -1927,6 +2024,7 @@ export async function addTransaction(
     prepaidSource,
     prepaidAt,
     installmentMonths,
+    resellBuy: false,
   };
 }
 
@@ -1985,6 +2083,15 @@ export async function updateTransaction(
     [userId, id],
   );
   if (!existing[0]) throw new Error("내역을 찾을 수 없습니다.");
+  const resellLinked = await sql<{ id: string }>(
+    `select id::text from resell_items
+      where user_id = $1::uuid and (cost_tx_id = $2::uuid or sale_tx_id = $2::uuid)
+      limit 1`,
+    [userId, id],
+  );
+  if (resellLinked[0]) {
+    throw new Error("리셀 항목에서 관리해 주세요. 금액·삭제는 리셀 정산에서 바꿀 수 있어요.");
+  }
   const prev = existing[0];
   const wasPrepaid = asBool(prev.prepaid);
   const date =
@@ -2153,6 +2260,15 @@ export async function bulkUpdateTransactions(
 
 export async function deleteTransaction(sub: string, id: string): Promise<void> {
   const userId = userIdFromSub(sub);
+  const resellLinked = await sql<{ id: string }>(
+    `select id::text from resell_items
+      where user_id = $1::uuid and (cost_tx_id = $2::uuid or sale_tx_id = $2::uuid)
+      limit 1`,
+    [userId, id],
+  );
+  if (resellLinked[0]) {
+    throw new Error("리셀 항목에서 삭제해 주세요.");
+  }
   const rows = await sql<{ id: string }>(
     `delete from transactions
       where user_id = $1::uuid and id = $2::uuid
@@ -3118,6 +3234,384 @@ export async function processSideIncomeSplit(
       if (jar1Total > 0) await applyJar(jar1, jar1Total, SIDE_INCOME_SPLIT_MEMO);
       if (jar2Total > 0) await applyJar(jar2, jar2Total, SIDE_INCOME_SPLIT_MEMO);
     }
+  });
+}
+
+// ---------- 리셀(되팔기) 순수익 정산 ----------
+
+/**
+ * 부업 수입 한 건을 빚 50% · 원필이 저금통 30% · 여행 저금통 20% 비율로
+ * 한 트랜잭션 안에서 분배한다. (수동 분배와 리셀 정산 자동 분배가 공유)
+ */
+async function applySideIncomeSplitTx(
+  tx: TxQuery,
+  userId: string,
+  sourceTxId: string,
+  rawAmount: number,
+  date: string,
+): Promise<void> {
+  const total = Math.max(0, asInt(rawAmount, 0));
+  if (total <= 0) return;
+  const settingsRows = await tx<{
+    side_split_debt: number | string;
+    side_split_jar1: number | string;
+    side_split_jar2: number | string;
+    debt_remaining_amount: number | string;
+  }>(
+    `select side_split_debt, side_split_jar1, side_split_jar2, debt_remaining_amount
+       from user_settings
+      where user_id = $1::uuid for update`,
+    [userId],
+  );
+  const setting = settingsRows[0];
+  const split = {
+    debt: asInt(setting?.side_split_debt, 50),
+    jar1: asInt(setting?.side_split_jar1, 30),
+    jar2: asInt(setting?.side_split_jar2, 20),
+  };
+  const splitError = validateSideSplit(split);
+  if (splitError) throw new Error(splitError);
+
+  const jars = await tx<JarRow>(
+    `select id::text, name, color, balance, target_amount, sort_order, created_at
+       from savings_jars
+      where user_id = $1::uuid
+      order by sort_order, created_at, name
+      for update`,
+    [userId],
+  );
+  if (jars.length === 0) throw new Error("저금통이 필요해요.");
+  const jar1 = jars[0]!;
+  const jar2 = jars[1] ?? jars[0]!;
+
+  const parts = splitSideIncomeAmounts(total, split);
+  const remaining = Math.max(0, asInt(setting?.debt_remaining_amount, 0));
+  const debtApplied = Math.min(parts.debt, remaining);
+  const leftover = parts.debt - debtApplied;
+  if (debtApplied > 0) {
+    await tx(
+      `update user_settings set debt_remaining_amount = $2, updated_at = now()
+        where user_id = $1::uuid`,
+      [userId, remaining - debtApplied],
+    );
+    await tx(
+      `insert into debt_repayments
+         (id, user_id, amount, date, memo, source_kind, source_id)
+       values ($1::uuid, $2::uuid, $3, $4, $5, 'side_split', $6::uuid)`,
+      [randomUUID(), userId, debtApplied, date, SIDE_INCOME_SPLIT_MEMO, sourceTxId],
+    );
+  }
+
+  const jar1Total = parts.jar1 + leftover;
+  const jar2Total = parts.jar2;
+  const applyJar = async (
+    jar: JarRow,
+    addAmount: number,
+    memo: string,
+  ): Promise<void> => {
+    const balance = Math.max(0, asInt(jar.balance, 0));
+    const next = balance + addAmount;
+    if (next > MAX_AMOUNT) throw new Error("금액이 너무 큽니다.");
+    await tx(
+      `update savings_jars set balance = $3
+        where user_id = $1::uuid and id = $2::uuid`,
+      [userId, jar.id, next],
+    );
+    await tx(
+      `insert into jar_entries
+         (id, user_id, jar_id, kind, amount, memo, date, source_kind, source_id)
+       values ($1::uuid, $2::uuid, $3::uuid, 'side_split', $4, $5, $6, 'side_split', $7::uuid)`,
+      [randomUUID(), userId, jar.id, addAmount, memo, date, sourceTxId],
+    );
+  };
+  if (jar1.id === jar2.id) {
+    const combined = jar1Total + jar2Total;
+    if (combined > 0) await applyJar(jar1, combined, SIDE_INCOME_SPLIT_MEMO);
+  } else {
+    if (jar1Total > 0) await applyJar(jar1, jar1Total, SIDE_INCOME_SPLIT_MEMO);
+    if (jar2Total > 0) await applyJar(jar2, jar2Total, SIDE_INCOME_SPLIT_MEMO);
+  }
+}
+
+/**
+ * 리셀 매입 등록: 지출 거래 하나(excluded_from_budget = true)와
+ * resell_items(pending) 행을 한 트랜잭션으로 만든다.
+ * 카드 사용액·실적은 resell_items.cost_tx_id 로 이어져 그대로 반영된다.
+ */
+export async function addResellBuy(
+  sub: string,
+  input: {
+    title?: unknown;
+    memo?: unknown;
+    amount?: unknown;
+    costAmount?: unknown;
+    categoryId?: unknown;
+    cardId?: unknown;
+    date?: unknown;
+    boughtAt?: unknown;
+  },
+): Promise<{ id: string; txId: string }> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const date = parseLocalDate(input.date ?? input.boughtAt);
+  const rawTitle =
+    typeof input.title === "string" && input.title.trim()
+      ? input.title
+      : typeof input.memo === "string" && input.memo.trim()
+        ? input.memo
+        : RESELL_BUY_MEMO_PREFIX;
+  const title = clampName(rawTitle, RESELL_TITLE_MAX_LENGTH, "품목명");
+  const costAmount = clampAmount(input.costAmount ?? input.amount);
+  const card = await requireCard(userId, input.cardId);
+  const categories = await loadCategories(userId);
+  const expenseCats = categories.filter(
+    (c) => c.kind === "expense" && c.name !== RESELL_LOSS_CATEGORY_NAME,
+  );
+  const requestedCat =
+    typeof input.categoryId === "string"
+      ? (expenseCats.find((c) => c.id === input.categoryId) ?? null)
+      : null;
+  const category =
+    requestedCat ??
+    expenseCats.find((c) => c.name === "쇼핑") ??
+    expenseCats[0];
+  if (!category) throw new Error("항목을 선택해 주세요.");
+
+  const txId = randomUUID();
+  const itemId = randomUUID();
+  await withTransaction(async (tx) => {
+    await tx(
+      `insert into transactions
+         (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+          prepaid, prepaid_source, prepaid_at, installment_months)
+       values ($1::uuid, $2::uuid, $3, 'expense', $4, $5::uuid, $6, false, $7::uuid, true,
+               false, '', null, 1)`,
+      [txId, userId, date, costAmount, category.id, title, card?.id ?? null],
+    );
+    await tx(
+      `insert into resell_items
+         (id, user_id, title, cost_amount, card_id, cost_tx_id, bought_at, status)
+       values ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid, $7, 'pending')`,
+      [itemId, userId, title, costAmount, card?.id ?? null, txId, date],
+    );
+  });
+  return { id: itemId, txId };
+}
+
+/**
+ * 리셀 판매 정산: net_profit = saleAmount - cost_amount.
+ * - 순수익 > 0: 순수익만 '부업' 수입으로 기록. autoSplit이면 순수익만 50/30/20 자동 분배.
+ * - 손익 = 0: 수입·지출 기록 없이 sold로 마감.
+ * - 손실 < 0: '리셀 손실' 지출로 표시(생활비 예산에서는 제외).
+ */
+export async function settleResellSale(
+  sub: string,
+  input: {
+    id?: unknown;
+    saleAmount?: unknown;
+    soldAt?: unknown;
+    date?: unknown;
+    autoSplit?: unknown;
+  },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  const id = typeof input.id === "string" ? input.id : "";
+  if (!id || !UUID_RE.test(id)) throw new Error("리셀 항목을 찾을 수 없습니다.");
+  const soldAt = parseLocalDate(input.soldAt ?? input.date);
+  const saleAmount = clampAmount(input.saleAmount, true);
+  const autoSplit = asBool(input.autoSplit);
+
+  await withTransaction(async (tx) => {
+    const rows = await tx<ResellRow>(
+      `select r.id::text, r.title, r.cost_amount, r.card_id::text, c.name as card_name,
+              r.cost_tx_id::text, r.bought_at, r.sale_amount, r.sold_at, r.status,
+              r.net_profit, r.sale_tx_id::text, r.created_at
+         from resell_items r
+         left join cards c on c.id = r.card_id
+        where r.user_id = $1::uuid and r.id = $2::uuid
+        for update of r`,
+      [userId, id],
+    );
+    const item = rows[0];
+    if (!item) throw new Error("리셀 항목을 찾을 수 없습니다.");
+    if (item.status === "sold") throw new Error("이미 정산한 리셀 항목이에요.");
+
+    const cost = Math.max(0, asInt(item.cost_amount, 0));
+    const netProfit = saleAmount - cost;
+    let saleTxId: string | null = null;
+
+    if (netProfit > 0) {
+      const catRows = await tx<{ id: string }>(
+        `select id::text from categories
+          where user_id = $1::uuid and kind = 'income' and lower(name) = lower($2)
+          limit 1`,
+        [userId, SIDE_INCOME_CATEGORY_NAME],
+      );
+      if (!catRows[0]) throw new Error("부업 항목을 찾을 수 없어요.");
+      saleTxId = randomUUID();
+      await tx(
+        `insert into transactions
+           (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+            prepaid, prepaid_source, prepaid_at, installment_months)
+         values ($1::uuid, $2::uuid, $3, 'income', $4, $5::uuid, $6, false, null, false,
+                 false, '', null, 1)`,
+        [
+          saleTxId,
+          userId,
+          soldAt,
+          netProfit,
+          catRows[0].id,
+          `${RESELL_SALE_MEMO_PREFIX} · ${item.title}`.slice(0, 80),
+        ],
+      );
+      if (autoSplit) {
+        // 같은 수입이 이미 분배됐는지 확인 (새 거래라 보통 없음)
+        const already = await tx<{ id: string }>(
+          `select id::text from debt_repayments
+            where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid
+            union all
+           select id::text from jar_entries
+            where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid
+            limit 1`,
+          [userId, saleTxId],
+        );
+        if (!already[0]) {
+          await applySideIncomeSplitTx(tx, userId, saleTxId, netProfit, soldAt);
+        }
+      }
+    } else if (netProfit < 0) {
+      const catRows = await tx<{ id: string }>(
+        `select id::text from categories
+          where user_id = $1::uuid and kind = 'expense' and lower(name) = lower($2)
+          limit 1`,
+        [userId, RESELL_LOSS_CATEGORY_NAME],
+      );
+      let lossCatId = catRows[0]?.id;
+      if (!lossCatId) {
+        lossCatId = randomUUID();
+        const maxOrder = await tx<{ n: string }>(
+          `select coalesce(max(sort_order), -1)::text as n
+             from categories where user_id = $1::uuid and kind = 'expense'`,
+          [userId],
+        );
+        await tx(
+          `insert into categories
+             (id, user_id, name, color, kind, sort_order, weekly_limit, food_group, food_bucket)
+           values ($1::uuid, $2::uuid, $3, $4, 'expense', $5, 0, null, null)`,
+          [
+            lossCatId,
+            userId,
+            RESELL_LOSS_CATEGORY_NAME,
+            RESELL_LOSS_CATEGORY_COLOR,
+            asInt(maxOrder[0]?.n, -1) + 1,
+          ],
+        );
+      }
+      saleTxId = randomUUID();
+      await tx(
+        `insert into transactions
+           (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+            prepaid, prepaid_source, prepaid_at, installment_months)
+         values ($1::uuid, $2::uuid, $3, 'expense', $4, $5::uuid, $6, false, null, true,
+                 false, '', null, 1)`,
+        [
+          saleTxId,
+          userId,
+          soldAt,
+          -netProfit,
+          lossCatId,
+          `${RESELL_LOSS_MEMO_PREFIX} · ${item.title}`.slice(0, 80),
+        ],
+      );
+    }
+
+    await tx(
+      `update resell_items
+          set sale_amount = $3, sold_at = $4, status = 'sold', net_profit = $5,
+              sale_tx_id = $6::uuid
+        where user_id = $1::uuid and id = $2::uuid`,
+      [userId, id, saleAmount, soldAt, netProfit, saleTxId],
+    );
+  });
+}
+
+/**
+ * 리셀 항목 삭제 (정산 전·후 모두 안전).
+ * - 정산 전: 연결된 매입 거래(cost_tx_id)와 항목 삭제
+ * - 정산 후: 수입/손실 거래 삭제 + 자동·수동 분배된 빚·저금통 원장까지 정확히 복원
+ */
+export async function deleteResellItem(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  if (!id || !UUID_RE.test(id)) throw new Error("리셀 항목을 찾을 수 없습니다.");
+  await withTransaction(async (tx) => {
+    const rows = await tx<ResellRow>(
+      `select id::text, title, cost_amount, card_id::text, null::text as card_name,
+              cost_tx_id::text, bought_at, sale_amount, sold_at, status, net_profit,
+              sale_tx_id::text, created_at
+         from resell_items
+        where user_id = $1::uuid and id = $2::uuid
+        for update`,
+      [userId, id],
+    );
+    const item = rows[0];
+    if (!item) throw new Error("리셀 항목을 찾을 수 없습니다.");
+
+    if (item.sale_tx_id) {
+      const splitDebt = await tx<{ id: string; amount: number | string }>(
+        `select id::text, amount from debt_repayments
+          where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid`,
+        [userId, item.sale_tx_id],
+      );
+      const splitJars = await tx<{ id: string; jar_id: string; amount: number | string }>(
+        `select id::text, jar_id::text, amount from jar_entries
+          where user_id = $1::uuid and source_kind = 'side_split' and source_id = $2::uuid`,
+        [userId, item.sale_tx_id],
+      );
+      const debtBack = splitDebt.reduce((s, r) => s + Math.max(0, asInt(r.amount, 0)), 0);
+      if (debtBack > 0) {
+        await tx(
+          `update user_settings
+              set debt_remaining_amount = least($3, debt_remaining_amount + $2),
+                  updated_at = now()
+            where user_id = $1::uuid`,
+          [userId, debtBack, MAX_AMOUNT],
+        );
+      }
+      if (splitDebt.length > 0) {
+        await tx(
+          `delete from debt_repayments where user_id = $1::uuid and id = any($2::uuid[])`,
+          [userId, splitDebt.map((r) => r.id)],
+        );
+      }
+      for (const row of splitJars) {
+        await tx(
+          `update savings_jars set balance = greatest(0, balance - $3)
+            where user_id = $1::uuid and id = $2::uuid`,
+          [userId, row.jar_id, Math.max(0, asInt(row.amount, 0))],
+        );
+      }
+      if (splitJars.length > 0) {
+        await tx(
+          `delete from jar_entries where user_id = $1::uuid and id = any($2::uuid[])`,
+          [userId, splitJars.map((r) => r.id)],
+        );
+      }
+      await tx(
+        `delete from transactions where user_id = $1::uuid and id = $2::uuid`,
+        [userId, item.sale_tx_id],
+      );
+    }
+    if (item.cost_tx_id) {
+      await tx(
+        `delete from transactions where user_id = $1::uuid and id = $2::uuid`,
+        [userId, item.cost_tx_id],
+      );
+    }
+    await tx(`delete from resell_items where user_id = $1::uuid and id = $2::uuid`, [
+      userId,
+      id,
+    ]);
   });
 }
 

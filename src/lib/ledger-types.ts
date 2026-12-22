@@ -35,6 +35,26 @@ export type Transaction = {
   prepaidSource: string;
   prepaidAt: string | null;
   installmentMonths: number;
+  /** 리셀 매입 거래: 생활비·예산에서는 빠지지만 카드 사용액·실적에는 포함된다. */
+  resellBuy: boolean;
+};
+
+export type ResellStatus = "pending" | "sold";
+
+export type ResellItem = {
+  id: string;
+  title: string;
+  costAmount: number;
+  cardId: string | null;
+  cardName: string | null;
+  costTxId: string | null;
+  boughtAt: string;
+  saleAmount: number | null;
+  soldAt: string | null;
+  status: ResellStatus;
+  netProfit: number | null;
+  saleTxId: string | null;
+  createdAt: string;
 };
 
 export type CardAccount = {
@@ -393,6 +413,7 @@ export type Dashboard = {
   budgetPlan: BudgetPlan;
   netWorthHistory: NetWorthPoint[];
   splitSideIncomeIds: string[];
+  resellItems: ResellItem[];
   cheerPhotos: CheerPhoto[];
   todayRecap: DailyRecap;
   calendarDays: Array<{
@@ -469,6 +490,7 @@ export const DEFAULT_INCOME_CATEGORIES = [
 
 export const SALARY_CATEGORY_NAME = "월급";
 export const SIDE_INCOME_CATEGORY_NAME = "부업";
+export const RESELL_LOSS_CATEGORY_NAME = "리셀 손실";
 
 export const DEFAULT_INVEST_NAME = "ISA · S&P";
 

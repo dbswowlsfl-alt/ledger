@@ -33,93 +33,116 @@
 }
 
 :root {
-  --background: #f2f4f6;
-  --foreground: #111418;
+  /* Pickle 잔디 그린 + 옵시디언 차콜 (라이트) */
+  --background: #ffffff;
+  --foreground: #191f28;
   --card: #ffffff;
-  --card-foreground: #111418;
-  --primary: #0d8a63;
+  --card-foreground: #191f28;
+  --primary: #191f28;
   --primary-foreground: #ffffff;
   --secondary: #f2f4f6;
-  --secondary-foreground: #111418;
+  --secondary-foreground: #191f28;
   --muted: #f2f4f6;
-  --muted-foreground: #7c8794;
-  --accent: #e6f4ee;
-  --accent-foreground: #0a7050;
+  --muted-foreground: #6b7684;
+  --accent: #e8f8ee;
+  --accent-foreground: #15803d;
   --destructive: #f04452;
-  --border: #dde2e7;
-  --input: #dde2e7;
-  --ring: #0d8a63;
+  --border: #e5e8eb;
+  --input: #e5e8eb;
+  --ring: #22c55e;
   --radius: 0.875rem;
 
-  --ledger-green: #0d8a63;
-  --ledger-green-press: #0a7050;
-  --ledger-green-soft: #e6f4ee;
-  --ledger-green-wash: #f1f8f5;
-  --ledger-ink: #111418;
-  --ledger-gray-700: #4b5563;
-  --ledger-gray-500: #7c8794;
-  --ledger-gray-400: #a7b0ba;
-  --ledger-gray-200: #dde2e7;
+  --ledger-accent: #22c55e;
+  --ledger-accent-strong: #15803d;
+  --ledger-accent-text: #15803d;
+  --ledger-accent-soft: #e8f8ee;
+  --ledger-accent-wash: #f1fbf4;
+  --ledger-primary: #191f28;
+  --ledger-primary-press: #2c3543;
+  --ledger-primary-fg: #ffffff;
+  --ledger-band: #f2f4f6;
+  --ledger-hairline: #e5e8eb;
+  --ledger-green: #22c55e;
+  --ledger-green-press: #16a34a;
+  --ledger-green-soft: #e8f8ee;
+  --ledger-green-wash: #f1fbf4;
+  --ledger-ink: #191f28;
+  --ledger-gray-700: #4e5968;
+  --ledger-gray-500: #6b7684;
+  --ledger-gray-400: #8b95a1;
+  --ledger-gray-200: #e5e8eb;
   --ledger-gray-100: #f2f4f6;
-  --ledger-gray-50: #f7f9fa;
-  --ledger-shadow-sm: 0 1px 2px rgba(17, 20, 24, 0.04);
-  --ledger-shadow-btn: 0 1px 2px rgba(17, 20, 24, 0.06),
-    0 2px 6px rgba(13, 138, 99, 0.22);
-  --ledger-shadow-panel: 0 8px 28px rgba(17, 20, 24, 0.08),
-    0 1px 2px rgba(17, 20, 24, 0.04);
-  --ledger-scrollbar-thumb: rgba(167, 176, 186, 0.55);
-  --ledger-scrollbar-thumb-hover: rgba(124, 135, 148, 0.8);
+  --ledger-gray-50: #f7f8fa;
+  --ledger-shadow-sm: 0 1px 2px rgba(25, 31, 40, 0.04);
+  --ledger-shadow-btn: 0 1px 2px rgba(25, 31, 40, 0.08),
+    0 2px 6px rgba(25, 31, 40, 0.14);
+  --ledger-shadow-panel: 0 8px 28px rgba(25, 31, 40, 0.08),
+    0 1px 2px rgba(25, 31, 40, 0.04);
+  --ledger-scrollbar-thumb: rgba(139, 149, 161, 0.45);
+  --ledger-scrollbar-thumb-hover: rgba(107, 118, 132, 0.75);
 
   /* Soft traffic-light tones: green <70%, soft orange 70–99%, soft coral 100%+ */
-  --ledger-tone-ok: #0d8a63;
+  --ledger-tone-ok: #15803d;
+  --ledger-tone-ok-fill: #22c55e;
   --ledger-tone-warn: #c77a1e;
   --ledger-tone-over: #d9534f;
-  --ledger-tone-ok-soft: #e6f4ee;
+  --ledger-tone-ok-soft: #e8f8ee;
   --ledger-tone-warn-soft: #fdf1e0;
   --ledger-tone-over-soft: #fcebe8;
 }
 
 .dark {
   --background: #0e1117;
-  --foreground: #e8edf2;
+  --foreground: #f2f4f6;
   --card: #161b24;
-  --card-foreground: #e8edf2;
-  --primary: #14b88a;
-  --primary-foreground: #ffffff;
+  --card-foreground: #f2f4f6;
+  --primary: #f2f4f6;
+  --primary-foreground: #111418;
   --secondary: #1b222d;
-  --secondary-foreground: #e8edf2;
+  --secondary-foreground: #f2f4f6;
   --muted: #1b222d;
-  --muted-foreground: #7e8a98;
-  --accent: #123227;
-  --accent-foreground: #7fe0bf;
+  --muted-foreground: #8b95a1;
+  --accent: #143023;
+  --accent-foreground: #4ade80;
   --destructive: #f04452;
   --border: #27303d;
   --input: #27303d;
-  --ring: #14b88a;
+  --ring: #22c55e;
 
-  --ledger-green: #14b88a;
-  --ledger-green-press: #0f9c74;
-  --ledger-green-soft: #123227;
-  --ledger-green-wash: #101e19;
-  --ledger-ink: #e8edf2;
-  --ledger-gray-700: #b8c2ce;
-  --ledger-gray-500: #7e8a98;
-  --ledger-gray-400: #5b6673;
+  --ledger-accent: #22c55e;
+  --ledger-accent-strong: #22c55e;
+  --ledger-accent-text: #22c55e;
+  --ledger-accent-soft: #143023;
+  --ledger-accent-wash: #101d16;
+  --ledger-primary: #f2f4f6;
+  --ledger-primary-press: #e5e8eb;
+  --ledger-primary-fg: #111418;
+  --ledger-band: #090b0f;
+  --ledger-hairline: #27303d;
+  --ledger-green: #22c55e;
+  --ledger-green-press: #16a34a;
+  --ledger-green-soft: #143023;
+  --ledger-green-wash: #101d16;
+  --ledger-ink: #f2f4f6;
+  --ledger-gray-700: #c5cdd6;
+  --ledger-gray-500: #8b95a1;
+  --ledger-gray-400: #6b7684;
   --ledger-gray-200: #27303d;
   --ledger-gray-100: #1b222d;
   --ledger-gray-50: #12171f;
   --ledger-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --ledger-shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.35),
-    0 2px 8px rgba(20, 184, 138, 0.28);
+    0 2px 8px rgba(0, 0, 0, 0.2);
   --ledger-shadow-panel: 0 8px 28px rgba(0, 0, 0, 0.45),
     0 1px 2px rgba(0, 0, 0, 0.3);
   --ledger-scrollbar-thumb: rgba(91, 102, 115, 0.55);
   --ledger-scrollbar-thumb-hover: rgba(126, 138, 152, 0.8);
 
-  --ledger-tone-ok: #14b88a;
+  --ledger-tone-ok: #22c55e;
+  --ledger-tone-ok-fill: #22c55e;
   --ledger-tone-warn: #d99a4e;
   --ledger-tone-over: #e0785f;
-  --ledger-tone-ok-soft: #123227;
+  --ledger-tone-ok-soft: #143023;
   --ledger-tone-warn-soft: #33271a;
   --ledger-tone-over-soft: #3a221e;
 }
@@ -156,7 +179,7 @@
     font-variant-numeric: tabular-nums;
   }
   ::selection {
-    background: color-mix(in srgb, var(--ledger-green) 18%, white);
+    background: color-mix(in srgb, var(--ledger-accent) 22%, white);
     color: var(--ledger-ink);
   }
 }
@@ -184,7 +207,24 @@
   color: var(--ledger-gray-500);
 }
 .tone-fill-ok {
-  background-color: var(--ledger-tone-ok);
+  background-color: var(--ledger-tone-ok-fill);
+}
+
+.ledger-band {
+  background-color: var(--ledger-band);
+}
+
+.ledger-accent-text {
+  color: var(--ledger-accent-text);
+}
+
+.ledger-accent-fill {
+  background-color: var(--ledger-accent);
+}
+
+.ledger-primary-fill {
+  background-color: var(--ledger-primary);
+  color: var(--ledger-primary-fg);
 }
 .tone-fill-warn {
   background-color: var(--ledger-tone-warn);
@@ -277,7 +317,7 @@ html {
   (display-mode: minimal-ui) {
   html,
   body {
-    background: #f2f4f6;
+    background: #ffffff;
     margin: 0;
     padding: 0;
   }

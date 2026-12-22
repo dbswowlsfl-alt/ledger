@@ -19,8 +19,10 @@ import {
   ImagePlus,
   Minus,
   Moon,
+  Package,
   Pin,
   Plus,
+  ArrowRight,
   Receipt,
   RefreshCw,
   Search,
@@ -88,6 +90,7 @@ import {
   type DebtSummary,
   type FoodBucket,
   type NetWorthPoint,
+  type ResellItem,
   type ResistSummary,
   type SavingsGoal,
   type SavingsJar,
@@ -96,6 +99,11 @@ import {
 import { debtMilestoneMessage, extraRepaymentMonthsSaved } from "@/lib/debt";
 import { DEFAULT_MILESTONES, mergeMilestones } from "@/lib/milestone";
 import { netWorthBounds } from "@/lib/net-worth";
+import {
+  resellNetProfit,
+  resellProfitLabel,
+  resellProfitTone,
+} from "@/lib/resell";
 import {
   addDaysKey,
   calendarGrid,
@@ -119,7 +127,7 @@ type PinkCelebrationState = {
   message: string;
   detail?: string;
 };
-const JAR_COLORS = ["#E91E8C", "#0D8A63", "#3D7EA6", "#C9842A", "#7A5EA7", "#4C8F8A"] as const;
+const JAR_COLORS = ["#E91E8C", "#22C55E", "#3D7EA6", "#C9842A", "#7A5EA7", "#4C8F8A"] as const;
 const QUICK_AMOUNTS = [10000, 50000, 100000] as const;
 const PREPAID_SOURCE_CHIPS = [
   "카카오뱅크",
@@ -406,8 +414,8 @@ export function LedgerApp() {
   if (!mounted || !viewDate) {
     return (
       <AuthGate framed={framed || standalone}>
-        <div className="flex min-h-full flex-1 items-center justify-center bg-[#F2F4F6]">
-          <div className="h-9 w-9 animate-pulse rounded-full bg-[#DDE2E7]" />
+        <div className="flex min-h-full flex-1 items-center justify-center bg-white dark:bg-[#0E1117]">
+          <div className="h-9 w-9 animate-pulse rounded-full bg-[#E5E8EB]" />
         </div>
       </AuthGate>
     );
@@ -423,8 +431,8 @@ export function LedgerApp() {
           desktop
             ? "bg-transparent p-0"
             : framed || standalone
-              ? "bg-[#F2F4F6] p-0 dark:bg-[#0E1117]"
-              : "bg-[#F2F4F6] px-4 py-8 dark:bg-[#0E1117]",
+              ? "bg-white p-0 dark:bg-[#0E1117]"
+              : "bg-[#F2F4F6] px-4 py-8 dark:bg-[#090B0F]",
         )}
       >
         {!open ? (
@@ -436,11 +444,11 @@ export function LedgerApp() {
             }}
             className="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-[28px] bg-white px-4 py-3 shadow-[0_8px_28px_rgba(25,31,40,0.08)] ring-1 ring-black/[0.03]"
           >
-            <span className="grid size-10 place-items-center rounded-full bg-[#E6F4EE] text-[12px] font-bold text-[#0D8A63]">
+            <span className="grid size-10 place-items-center rounded-full bg-[var(--ledger-accent-soft)] text-[12px] font-bold text-[var(--ledger-accent-text)]">
               ₩
             </span>
             <span className="text-left">
-              <span className="block text-[14px] font-bold text-[#111418]">
+              <span className="block text-[14px] font-bold text-[#191F28]">
                 오늘 {dash ? money(dash.todayExpense, hide) : "COTD"}
               </span>
               <span className="block text-[11.5px] text-[#8B95A1]">
@@ -453,7 +461,7 @@ export function LedgerApp() {
         ) : (
           <section
             className={cn(
-              "relative z-10 flex w-full flex-col overflow-hidden bg-[#F2F4F6] ledger-zoom dark:bg-[#0E1117]",
+              "relative z-10 flex w-full flex-col overflow-hidden bg-white ledger-zoom dark:bg-[#0E1117]",
               desktop
                 ? "h-dvh max-w-none rounded-[28px] shadow-[0_12px_40px_rgba(25,31,40,0.18)] ring-1 ring-black/[0.06]"
                 : framed || standalone
@@ -466,7 +474,7 @@ export function LedgerApp() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-2">
-                    <p className="text-[26px] leading-none font-extrabold tracking-tight text-[#111418] dark:text-[#F2F4F6]">
+                    <p className="text-[26px] leading-none font-extrabold tracking-tight text-[#191F28] dark:text-[#F2F4F6]">
                       COTD
                     </p>
                     <p className="text-[12px] font-medium tracking-tight text-[#B0B8C1]">
@@ -524,7 +532,7 @@ export function LedgerApp() {
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className={alwaysOnTop ? "text-[#0D8A63]" : "text-[#B0B8C1]"}
+                      className={alwaysOnTop ? "text-[var(--ledger-accent-text)]" : "text-[#B0B8C1]"}
                       onClick={() => {
                         const next = !alwaysOnTop;
                         setAlwaysOnTopEnabled(next);
@@ -710,7 +718,7 @@ export function LedgerApp() {
               <div className="flex shrink-0 justify-end px-5 pb-2">
                 <Button
                   type="button"
-                  className="h-11 rounded-full bg-[#0D8A63] px-4 text-white shadow-md hover:bg-[#0A7050]"
+                  className="h-11 rounded-full bg-[var(--ledger-primary)] px-4 text-[var(--ledger-primary-fg)] shadow-md hover:bg-[var(--ledger-primary-press)]"
                   onClick={() => {
                     setTxCardId(null);
                     setTxEdit(null);
@@ -729,13 +737,13 @@ export function LedgerApp() {
                 <div
                   role="status"
                   aria-live="polite"
-                  className="ledger-toast pointer-events-auto flex max-w-full items-center gap-2.5 rounded-2xl bg-[#111418] px-4 py-2.5 text-[13px] font-semibold text-white shadow-[0_10px_30px_rgba(25,31,40,0.25)] dark:bg-[#F2F4F6] dark:text-[#111418]"
+                  className="ledger-toast pointer-events-auto flex max-w-full items-center gap-2.5 rounded-2xl bg-[#191F28] px-4 py-2.5 text-[13px] font-semibold text-white shadow-[0_10px_30px_rgba(25,31,40,0.25)] dark:bg-[#F2F4F6] dark:text-[#111418]"
                 >
                   <span className="truncate">{toast.message}</span>
                   {toast.undoId ? (
                     <button
                       type="button"
-                      className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-bold text-[#8EE0B8] dark:bg-black/10 dark:text-[#0A7050]"
+                      className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-bold text-[#22C55E] dark:bg-black/10 dark:text-[#15803D]"
                       onClick={() => void undoLast(toast.undoId ?? "")}
                     >
                       되돌리기
@@ -745,7 +753,7 @@ export function LedgerApp() {
               </div>
             ) : null}
 
-            <nav className="shrink-0 border-t border-[#DDE2E7]/80 bg-white/90 px-3 pt-1.5 pb-[calc(max(0.6rem,env(safe-area-inset-bottom))+0.75rem)] dark:border-[#27303D] dark:bg-[#0E1117]/90">
+            <nav className="shrink-0 border-t border-[#E5E8EB]/80 bg-white/90 px-3 pt-1.5 pb-[calc(max(0.6rem,env(safe-area-inset-bottom))+0.75rem)] dark:border-[#27303D] dark:bg-[#0E1117]/90">
               <div className="grid grid-cols-4">
                 {(
                   [
@@ -769,10 +777,17 @@ export function LedgerApp() {
                         }
                       }}
                       className={cn(
-                        "flex flex-col items-center gap-1 rounded-2xl py-2.5 text-[11px] font-semibold",
-                        active ? "text-[#0D8A63]" : "text-[#B0B8C1]",
+                        "relative flex flex-col items-center gap-1 rounded-2xl py-2.5 text-[11px] font-semibold",
+                        active ? "text-[var(--ledger-accent-text)]" : "text-[#8B95A1]",
                       )}
                     >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "absolute top-0 h-[2px] w-5 rounded-full transition-opacity",
+                          active ? "bg-[var(--ledger-accent)] opacity-100" : "opacity-0",
+                        )}
+                      />
                       <Icon className={cn("size-[22px]", active ? "stroke-[2.25]" : "stroke-[1.75]")} />
                       {item.label}
                     </button>
@@ -1025,6 +1040,10 @@ function Field({
   );
 }
 
+/**
+ * 바탕에 바로 놓이는 납작한 섹션.
+ * 흰 바탕 위에서 두꺼운 카드 박스·중첩 박스 대신 1px 헤어라인으로 구분한다.
+ */
 function Card({
   children,
   className,
@@ -1035,12 +1054,22 @@ function Card({
   return (
     <div
       className={cn(
-        "rounded-[14px] border border-[#DDE2E7] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(17,20,24,0.03)] dark:border-[#27303D] dark:bg-[#161B24] dark:shadow-none",
+        "border-b border-[#E5E8EB] bg-transparent py-4 dark:border-[#1E2632]",
         className,
       )}
     >
       {children}
     </div>
+  );
+}
+
+/** 섹션 사이 8px 회색 밴드 구분자 */
+function SectionBand() {
+  return (
+    <div
+      aria-hidden="true"
+      className="ledger-band -mx-5 h-2 w-[calc(100%+2.5rem)] shrink-0"
+    />
   );
 }
 
@@ -1061,7 +1090,7 @@ function ModalShell({
     <div className="flex min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 px-5 pt-5 pb-3">
         <div className="min-w-0">
-          <p className="truncate text-[16px] font-bold text-[#111418] dark:text-[#F2F4F6]">
+          <p className="truncate text-[16px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
             {title}
           </p>
           {subtitle ? (
@@ -1105,7 +1134,7 @@ function PrepaidSourcePicker({
             className={cn(
               "rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
               value === chip
-                ? "bg-[#111418] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
+                ? "bg-[#191F28] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
                 : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
             )}
           >
@@ -1148,7 +1177,7 @@ function BulkActionBar({
       role="toolbar"
       aria-label="선택한 내역 일괄 처리"
       className={cn(
-        "rounded-[22px] bg-[#111418]/95 p-2.5 shadow-[0_14px_34px_rgba(25,31,40,0.28)] backdrop-blur-md dark:bg-[#F2F4F6]/95",
+        "rounded-[22px] bg-[#191F28]/95 p-2.5 shadow-[0_14px_34px_rgba(25,31,40,0.28)] backdrop-blur-md dark:bg-[#F2F4F6]/95",
         className,
       )}
     >
@@ -1200,7 +1229,7 @@ function PrepaidSourceSheet({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-2xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-2xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => onSubmit(source.trim())}
         >
           선결제 처리
@@ -1245,7 +1274,7 @@ function CardPickSheet({
               type="button"
               disabled={busy}
               onClick={() => onPick(card.id)}
-              className="flex w-full items-center gap-2.5 rounded-2xl bg-[#F7F9FA] px-4 py-3 text-left text-[14px] font-bold text-[#111418] transition-colors enabled:hover:bg-[#F2F4F6] disabled:opacity-50 dark:bg-[#1B222D] dark:text-[#F2F4F6]"
+              className="flex w-full items-center gap-2.5 rounded-2xl bg-[#F7F9FA] px-4 py-3 text-left text-[14px] font-bold text-[#191F28] transition-colors enabled:hover:bg-[#F2F4F6] disabled:opacity-50 dark:bg-[#1B222D] dark:text-[#F2F4F6]"
             >
               <span
                 className="size-2.5 shrink-0 rounded-full"
@@ -1283,7 +1312,7 @@ function AccordionSection({
           aria-expanded={open}
           className="flex min-w-0 flex-1 items-center gap-2 px-4 py-3.5 text-left"
         >
-          <span className="shrink-0 text-[14px] font-bold text-[#111418] dark:text-[#F2F4F6]">
+          <span className="shrink-0 text-[14px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
             {title}
           </span>
           {summary ? (
@@ -1414,13 +1443,13 @@ function TodayCardStrip({
     return (
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-2 rounded-2xl border border-[#DDE2E7] bg-white px-3.5 py-2.5 text-left transition-colors hover:bg-[#F7F9FA] dark:border-[#27303D] dark:bg-[#1B222D] dark:hover:bg-[#20252f]"
+        className="flex w-full items-center justify-between gap-2 border-b border-[#E5E8EB] py-3 text-left transition-colors hover:bg-[#F7F8FA] dark:border-[#1E2632] dark:hover:bg-[#1B222D]"
         onClick={onGoSettings}
       >
         <span className="text-[12px] text-[#8B95A1]">
           아직 등록한 카드가 없어요
         </span>
-        <span className="flex shrink-0 items-center gap-0.5 text-[12px] font-semibold text-[#0D8A63]">
+        <span className="flex shrink-0 items-center gap-0.5 text-[12px] font-semibold text-[var(--ledger-accent-text)]">
           <Plus className="size-3.5" />
           카드 추가
         </span>
@@ -1435,7 +1464,7 @@ function TodayCardStrip({
         </p>
         <button
           type="button"
-          className="shrink-0 text-[11px] font-semibold text-[#0D8A63]"
+          className="shrink-0 text-[11px] font-semibold text-[var(--ledger-accent-text)]"
           onClick={onGoSettings}
         >
           설정에서 관리
@@ -1454,8 +1483,8 @@ function TodayCardStrip({
               className={cn(
                 "flex h-auto min-w-[164px] shrink-0 flex-col justify-between rounded-[14px] border px-3.5 py-3 text-left transition-colors",
                 active
-                  ? "border-[#0D8A63] bg-white shadow-[0_2px_10px_rgba(13,138,99,0.14)] dark:border-[#14B88A] dark:bg-[#161B24]"
-                  : "border-[#DDE2E7] bg-white dark:border-[#27303D] dark:bg-[#161B24]",
+                  ? "border-[var(--ledger-accent)] bg-white dark:border-[var(--ledger-accent)] dark:bg-[#161B24]"
+                  : "border-[#E5E8EB] bg-white dark:border-[#27303D] dark:bg-[#161B24]",
               )}
               onClick={() => onToggle(card.cardId)}
             >
@@ -1465,23 +1494,21 @@ function TodayCardStrip({
                     className="size-2.5 shrink-0 rounded-full"
                     style={{ background: card.color }}
                   />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
                     {card.name}
                   </span>
                   {active ? (
-                    <span className="shrink-0 rounded-full tone-soft-ok px-1.5 py-0.5 text-[10px] font-bold">
-                      선택됨
-                    </span>
+                    <span className="size-1.5 shrink-0 rounded-full bg-[var(--ledger-accent)]" />
                   ) : null}
                 </div>
-                <p className="mt-1.5 text-[19px] leading-none font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+                <p className="mt-1.5 text-[19px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
                   {money(card.spent, hide)}
                 </p>
                 <p className="mt-1 text-[11px] text-[#8B95A1]">이번 달 사용</p>
                 <div className="mt-1.5 min-h-[26px]">
                   {card.monthLimit > 0 ? (
                     <>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-[#DDE2E7] dark:bg-[#27303D]">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-[#E5E8EB] dark:bg-[#27303D]">
                         <div
                           className="h-full rounded-full"
                           style={{
@@ -1557,11 +1584,7 @@ function CategoryBadge({ name, small }: { name: string; small?: boolean }) {
 }
 
 const BENEFIT_CHIP_TONES = [
-  "bg-[#E7F5EE] text-[#1B7F5B] dark:bg-[#163528] dark:text-[#8EE0B8]",
-  "bg-[#E9F2FC] text-[#2C6BA8] dark:bg-[#16283D] dark:text-[#98C5F3]",
-  "bg-[#FFF3E2] text-[#A96518] dark:bg-[#3A2C18] dark:text-[#F0BC7B]",
-  "bg-[#F2ECFB] text-[#6C4CA8] dark:bg-[#2A213D] dark:text-[#C9B2F3]",
-  "bg-[#FDECF0] text-[#B34260] dark:bg-[#3B2029] dark:text-[#F2A2B5]",
+  "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
 ] as const;
 
 function BenefitTags({
@@ -1595,7 +1618,7 @@ function LimitRow({ item, hide }: { item: CategorySpend; hide: boolean }) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-[13px]">
-        <span className="flex items-center gap-2 font-medium text-[#111418] dark:text-[#F2F4F6]">
+        <span className="flex items-center gap-2 font-medium text-[#191F28] dark:text-[#F2F4F6]">
           <CategoryBadge name={item.name} />
           {item.name}
         </span>
@@ -1615,7 +1638,7 @@ function LimitRow({ item, hide }: { item: CategorySpend; hide: boolean }) {
           </span>
         </div>
       ) : null}
-      <div className="h-2.5 overflow-hidden rounded-full bg-[#DDE2E7] dark:bg-[#27303D]">
+      <div className="h-2.5 overflow-hidden rounded-full bg-[#E5E8EB] dark:bg-[#27303D]">
         <div
           className={cn("h-full rounded-full", barClass(item.status))}
           style={{ width: `${item.weeklyLimit > 0 ? width : 0}%` }}
@@ -1663,9 +1686,11 @@ function TxList({
     );
   }
   const selecting = selectionActive && Boolean(onToggleSelect);
+  const tagClass =
+    "shrink-0 rounded-md bg-[#F2F4F6] px-1.5 py-0.5 text-[10px] font-semibold text-[#6B7684] dark:bg-[#1B222D] dark:text-[#8B95A1]";
   return (
-    <div className="overflow-hidden rounded-[18px] bg-white ring-1 ring-black/[0.05] dark:bg-[#1B222D] dark:ring-white/[0.06]">
-      <ul className="divide-y divide-[#F2F4F6] dark:divide-[#27303D]">
+    <div>
+      <ul className="divide-y divide-[#F2F4F6] dark:divide-[#1E2632]">
         {items.map((item) => {
           const badge = categoryBadge(item.categoryName);
           const title = item.memo || item.categoryName;
@@ -1681,8 +1706,8 @@ function TxList({
                 type="button"
                 aria-pressed={selecting ? selected : undefined}
                 className={cn(
-                  "flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors enabled:active:bg-[#F7F9FA] disabled:cursor-default dark:enabled:active:bg-[#20252f]",
-                  selecting && selected ? "bg-[#F1F8F5] dark:bg-[#163528]/50" : "",
+                  "flex w-full items-center gap-3 px-0 py-3 text-left transition-colors enabled:active:bg-[#F7F8FA] disabled:cursor-default dark:enabled:active:bg-[#1B222D]",
+                  selecting && selected ? "bg-[var(--ledger-accent-soft)]" : "",
                 )}
                 onClick={() => (selecting ? onToggleSelect?.(item.id) : onEdit?.(item))}
                 disabled={!selecting && !onEdit}
@@ -1692,7 +1717,7 @@ function TxList({
                     className={cn(
                       "grid size-6 shrink-0 place-items-center rounded-full border transition-colors",
                       selected
-                        ? "border-[#0D8A63] bg-[#0D8A63] text-white"
+                        ? "border-[var(--ledger-accent-strong)] bg-[var(--ledger-accent-strong)] text-white"
                         : "border-[#CFD6DE] bg-white text-transparent dark:border-[#3A414D] dark:bg-[#1B222D]",
                     )}
                   >
@@ -1708,13 +1733,13 @@ function TxList({
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="truncate text-[15px] font-bold tracking-tight text-[#111418] dark:text-[#F2F4F6]">
+                    <span className="truncate text-[15px] font-bold tracking-tight text-[#191F28] dark:text-[#F2F4F6]">
                       {title}
                     </span>
-                    {item.isReward ? (
-                      <span className="shrink-0 rounded-full bg-[#FFF4E5] px-1.5 py-0.5 text-[10px] font-bold text-[#C9842A]">
-                        보상
-                      </span>
+                    {item.resellBuy ? (
+                      <span className={tagClass}>리셀 매입</span>
+                    ) : item.isReward ? (
+                      <span className={tagClass}>보상</span>
                     ) : null}
                   </span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-[#8B95A1]">
@@ -1722,24 +1747,22 @@ function TxList({
                       <span className="truncate">{subParts.join(" · ")}</span>
                     ) : null}
                     {item.type === "expense" && item.prepaid ? (
-                      <span className="shrink-0 rounded-full bg-[#E9F2FC] px-1.5 py-0.5 text-[10px] font-bold text-[#2C6BA8] dark:bg-[#16283D] dark:text-[#98C5F3]">
+                      <span className={tagClass}>
                         {item.prepaidSource
                           ? `선결제 · ${item.prepaidSource}`
                           : "선결제"}
                       </span>
                     ) : null}
                     {item.type === "expense" && item.installmentMonths > 1 ? (
-                      <span className="shrink-0 rounded-full bg-[#F2ECFB] px-1.5 py-0.5 text-[10px] font-bold text-[#6C4CA8] dark:bg-[#2A213D] dark:text-[#C9B2F3]">
+                      <span className={tagClass}>
                         {item.installmentMonths}개월 할부
                         {hide
                           ? ""
                           : ` · 월 ${formatManWon(firstInstallmentAmount(item.amount, item.installmentMonths))}`}
                       </span>
                     ) : null}
-                    {item.excludedFromBudget ? (
-                      <span className="shrink-0 rounded-full bg-[#F2F4F6] px-1.5 py-0.5 text-[10px] font-bold text-[#8B95A1] dark:bg-[#1B222D]">
-                        제외
-                      </span>
+                    {item.excludedFromBudget && !item.resellBuy ? (
+                      <span className={tagClass}>제외</span>
                     ) : null}
                   </span>
                 </span>
@@ -1750,7 +1773,7 @@ function TxList({
                       ? "text-[#8B95A1]"
                       : item.type === "income"
                         ? "tone-text-ok"
-                        : "text-[#111418] dark:text-[#F2F4F6]",
+                        : "text-[#191F28] dark:text-[#F2F4F6]",
                   )}
                 >
                   {item.type === "income" ? "+" : "-"}
@@ -1776,7 +1799,7 @@ function ProgressBar({
 }) {
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
-    <div className="h-2.5 overflow-hidden rounded-full bg-[#DDE2E7] dark:bg-[#27303D]">
+    <div className="h-2.5 overflow-hidden rounded-full bg-[#E5E8EB] dark:bg-[#27303D]">
       <div
         className="h-full rounded-full"
         style={{ width: `${Math.round(ratio * 100)}%`, background: toneFill(tone) }}
@@ -1812,7 +1835,7 @@ function CategoryDonut({
                 cy={size / 2}
                 r={r}
                 fill="none"
-                className="text-[#DDE2E7] dark:text-[#27303D]"
+                className="text-[#E5E8EB] dark:text-[#27303D]"
                 stroke="currentColor"
                 strokeWidth={stroke}
               />
@@ -1883,7 +1906,7 @@ function CheckRow({
       <span
         className={cn(
           "rounded-full px-2 py-0.5 text-[11px] font-bold",
-          done ? "bg-[#E6F4EE] text-[#0D8A63]" : "bg-[#F2F4F6] text-[#8B95A1]",
+          done ? "bg-[var(--ledger-accent-soft)] text-[var(--ledger-accent-text)]" : "bg-[#F2F4F6] text-[#8B95A1]",
         )}
       >
         {done ? "완료" : "확인"}
@@ -1913,8 +1936,8 @@ function ToggleSwitch({
       <span
         aria-hidden="true"
         className={cn(
-          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-[#0D8A63]/40 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-[#14B88A]/40 dark:group-focus-visible:ring-offset-[#0E1117]",
-          checked ? "bg-[#0D8A63] dark:bg-[#14B88A]" : "bg-[#CFD6DE] dark:bg-[#3A414D]",
+          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-[#22C55E]/40 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-offset-[#0E1117]",
+          checked ? "bg-[var(--ledger-accent)]" : "bg-[#CFD6DE] dark:bg-[#3A414D]",
         )}
       >
         <span
@@ -2041,12 +2064,12 @@ function DebtGaugeCard({
     <Card>
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[14px] font-bold">
-          <HandCoins className="size-4 text-[#0D8A63]" />
+          <HandCoins className="size-4 text-[var(--ledger-accent-text)]" />
           빚 갚기
         </p>
         <button
           type="button"
-          className="shrink-0 text-[12px] font-semibold text-[#0D8A63]"
+          className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
           onClick={onEdit}
         >
           {configured ? "빚 설정" : "빚 설정하기"}
@@ -2055,22 +2078,22 @@ function DebtGaugeCard({
       {!configured ? (
         <button
           type="button"
-          className="mt-2.5 w-full rounded-xl border border-dashed border-[#CFD6DE] px-3.5 py-3.5 text-left text-[12.5px] font-medium text-[#7C8794] dark:border-[#27303D]"
+          className="mt-2.5 w-full rounded-xl border border-dashed border-[#CFD6DE] px-3.5 py-3.5 text-left text-[12.5px] font-medium text-[#6B7684] dark:border-[#27303D]"
           onClick={onEdit}
         >
           아직 설정한 빚이 없어요.{" "}
-          <span className="font-semibold text-[#0D8A63]">빚 설정하기 →</span>
+          <span className="font-semibold text-[var(--ledger-accent-text)]">빚 설정하기 →</span>
         </button>
       ) : (
         <>
           <div className="mt-2 flex items-end justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[11.5px] font-medium text-[#8B95A1]">남은 빚</p>
-              <p className="mt-0.5 text-[26px] leading-none font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+              <p className="mt-0.5 text-[26px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
                 {money(debt.remainingAmount, hide)}
               </p>
             </div>
-            <p className="shrink-0 text-[15px] font-extrabold tabular-nums text-[#0D8A63]">
+            <p className="shrink-0 text-[15px] font-extrabold tabular-nums text-[var(--ledger-accent-text)]">
               {done ? "완납!" : formatRatio(debt.progress)}
             </p>
           </div>
@@ -2088,7 +2111,7 @@ function DebtGaugeCard({
                   : "월 목표를 정하면 완납일이 보여요")}
             </span>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[#7C8794]">
+          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[#6B7684]">
             <span>월 목표 {money(debt.monthlyTarget, hide)}</span>
             {debt.payday ? <span>· {debt.payday}일 상환</span> : null}
             <span>· 이번 달 {money(debt.repaidThisMonth, hide)} 갚음</span>
@@ -2111,7 +2134,7 @@ function DebtGaugeCard({
           <Button
             type="button"
             disabled={debt.remainingAmount <= 0}
-            className="mt-3 h-10 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+            className="mt-3 h-10 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
             onClick={onRepay}
           >
             {debt.remainingAmount <= 0 ? "완납했어요!" : "빚 갚기"}
@@ -2127,7 +2150,7 @@ function DebtGaugeCard({
                     key={item.id}
                     className="flex items-center justify-between gap-2 text-[11.5px]"
                   >
-                    <span className="min-w-0 truncate text-[#7C8794]">
+                    <span className="min-w-0 truncate text-[#6B7684]">
                       {formatKoreanDateShort(item.date)} ·{" "}
                       {item.memo ||
                         (item.sourceKind === "resist"
@@ -2204,7 +2227,7 @@ function DebtSheet({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={async () => {
             const ok = await onSave({
               action: "save_debt",
@@ -2267,23 +2290,23 @@ function RepayModal({
         {parsed > 0 ? (
           <Card className="space-y-1">
             <p className="text-[12px] text-[#8B95A1]">
-              갚고 나면 <b className="font-bold text-[#111418] dark:text-[#E8EDF2]">{money(remainingAfter, hide)}</b>
+              갚고 나면 <b className="font-bold text-[#191F28] dark:text-[#E8EDF2]">{money(remainingAfter, hide)}</b>
             </p>
             {remainingAfter <= 0 ? (
               <p className="text-[13px] font-extrabold tone-text-ok">완납! 빚에서 자유로워요</p>
             ) : savedMonths > 0 ? (
-              <p className="text-[13px] font-extrabold text-[#0D8A63]">
+              <p className="text-[13px] font-extrabold text-[var(--ledger-accent-text)]">
                 완납일 {savedMonths}개월 당겨졌어요!
               </p>
             ) : (
-              <p className="text-[12px] font-medium text-[#7C8794]">한 번 더 디뎠어요</p>
+              <p className="text-[12px] font-medium text-[#6B7684]">한 번 더 디뎠어요</p>
             )}
           </Card>
         ) : null}
         <Button
           type="button"
           disabled={busy || parsed <= 0}
-          className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => void onSubmit(parsed, memo)}
         >
           빚 갚기 기록
@@ -2310,30 +2333,30 @@ function JarCards({
         <p className="text-[14px] font-bold">목적별 저금통</p>
         <button
           type="button"
-          className="shrink-0 text-[12px] font-semibold text-[#0D8A63]"
+          className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
           onClick={onAdd}
         >
           + 추가
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="mt-1 grid grid-cols-2 divide-x divide-[#E5E8EB] dark:divide-[#1E2632]">
         {jars.map((jar) => (
           <button
             key={jar.id}
             type="button"
             onClick={() => onOpen(jar.id)}
-            className="flex h-full flex-col justify-between rounded-[14px] border border-[#DDE2E7] bg-white p-3.5 text-left shadow-[0_1px_2px_rgba(17,20,24,0.03)] dark:border-[#27303D] dark:bg-[#161B24] dark:shadow-none"
+            className="flex h-full flex-col justify-between py-2 pr-3 text-left [&:nth-child(even)]:pl-3 [&:nth-child(even)]:pr-0"
           >
             <div className="flex items-center gap-1.5">
               <span
                 className="size-2.5 shrink-0 rounded-full"
                 style={{ background: jar.color }}
               />
-              <span className="min-w-0 flex-1 truncate text-[12px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+              <span className="min-w-0 flex-1 truncate text-[12px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
                 {jar.name}
               </span>
             </div>
-            <p className="mt-1.5 text-[19px] leading-none font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+            <p className="mt-1.5 text-[19px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
               {money(jar.balance, hide)}
             </p>
             <p className="mt-1 text-[10.5px] text-[#8B95A1]">
@@ -2422,7 +2445,7 @@ function JarSheet({
           <>
             <div className="rounded-xl bg-[#F7F9FA] px-4 py-3.5 dark:bg-[#1B222D]">
               <p className="text-[11.5px] font-medium text-[#8B95A1]">지금 잔액</p>
-              <p className="mt-1 text-[26px] leading-none font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+              <p className="mt-1 text-[26px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
                 {money(jar.balance, hide)}
               </p>
               {jar.targetAmount > 0 ? (
@@ -2448,8 +2471,8 @@ function JarSheet({
                   className={cn(
                     "rounded-lg py-2 text-[12.5px] font-semibold transition-colors",
                     entryKind === item.id
-                      ? "bg-white text-[#111418] shadow-sm dark:bg-[#161B24] dark:text-[#E8EDF2]"
-                      : "text-[#7C8794]",
+                      ? "bg-white text-[#191F28] shadow-sm dark:bg-[#161B24] dark:text-[#E8EDF2]"
+                      : "text-[#6B7684]",
                   )}
                 >
                   {item.label}
@@ -2465,16 +2488,16 @@ function JarSheet({
             <Button
               type="button"
               disabled={busy || saving || parsedEntry <= 0}
-              className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+              className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
               onClick={() => void addEntry()}
             >
               {entryKind === "deposit" ? "적립하기" : "인출하기"}
             </Button>
             {jar.entries.length > 0 ? (
-              <ul className="space-y-1.5 border-t border-dashed border-[#DDE2E7] pt-2.5 dark:border-[#27303D]">
+              <ul className="space-y-1.5 border-t border-dashed border-[#E5E8EB] pt-2.5 dark:border-[#27303D]">
                 {jar.entries.slice(0, 10).map((entry) => (
                   <li key={entry.id} className="flex items-center justify-between gap-2 text-[12px]">
-                    <span className="min-w-0 truncate text-[#7C8794]">
+                    <span className="min-w-0 truncate text-[#6B7684]">
                       {formatKoreanDateShort(entry.date)} ·{" "}
                       {entry.memo ||
                         (entry.kind === "withdraw"
@@ -2502,7 +2525,7 @@ function JarSheet({
             ) : null}
           </>
         ) : null}
-        <div className="border-t border-dashed border-[#DDE2E7] pt-3 dark:border-[#27303D]">
+        <div className="border-t border-dashed border-[#E5E8EB] pt-3 dark:border-[#27303D]">
           <p className="mb-2 text-[12.5px] font-bold">
             {isNew ? "새 저금통" : "저금통 정보"}
           </p>
@@ -2543,7 +2566,7 @@ function JarSheet({
           <Button
             type="button"
             disabled={busy}
-            className="mt-3 h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+            className="mt-3 h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
             onClick={async () => {
               const next = await onAction(
                 jar
@@ -2605,13 +2628,13 @@ function ResistDexCard({
         </p>
         <button
           type="button"
-          className="shrink-0 text-[12px] font-semibold text-[#0D8A63]"
+          className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
           onClick={onOpenSettings}
         >
           문구 수정
         </button>
       </div>
-      <p className="mt-2 text-[17px] leading-snug font-extrabold tracking-tight text-[#111418] dark:text-[#E8EDF2]">
+      <p className="mt-2 text-[17px] leading-snug font-extrabold tracking-tight text-[#191F28] dark:text-[#E8EDF2]">
         {summary.headline}
       </p>
       <p className="mt-1 text-[11.5px] text-[#8B95A1]">
@@ -2638,8 +2661,8 @@ function ResistDexCard({
             className={cn(
               "flex items-center justify-between gap-1 rounded-lg border px-2 py-1.5",
               item.achieved
-                ? "border-[#0D8A63]/35 bg-[#F1F8F5] dark:border-[#14B88A]/40 dark:bg-[#123227]/60"
-                : "border-[#DDE2E7] bg-[#F7F9FA] dark:border-[#27303D] dark:bg-[#1B222D]",
+                ? "border-[#22C55E]/40 bg-[var(--ledger-accent-soft)]"
+                : "border-[#E5E8EB] bg-[#F7F9FA] dark:border-[#27303D] dark:bg-[#1B222D]",
             )}
           >
             <span className="min-w-0 flex-1">
@@ -2650,15 +2673,15 @@ function ResistDexCard({
                 className={cn(
                   "block truncate text-[11.5px] font-bold",
                   item.achieved
-                    ? "text-[#0A7050] dark:text-[#7FE0BF]"
-                    : "text-[#7C8794] dark:text-[#7E8A98]",
+                    ? "text-[var(--ledger-accent-text)] dark:text-[var(--ledger-accent-text)]"
+                    : "text-[#6B7684] dark:text-[#8B95A1]",
                 )}
               >
                 {item.label}
               </span>
             </span>
             {item.achieved ? (
-              <Check className="size-3.5 shrink-0 text-[#0D8A63]" strokeWidth={3} />
+              <Check className="size-3.5 shrink-0 text-[var(--ledger-accent-text)]" strokeWidth={3} />
             ) : null}
           </div>
         ))}
@@ -2702,7 +2725,7 @@ function BudgetZeroCard({
     <Card>
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[14px] font-bold">
-          <Coins className="size-4 text-[#0D8A63]" />
+          <Coins className="size-4 text-[var(--ledger-accent-text)]" />
           0원 예산 배분
         </p>
         <span className="text-[11.5px] font-semibold text-[#8B95A1]">
@@ -2729,7 +2752,7 @@ function BudgetZeroCard({
           </div>
         ))}
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-[#DDE2E7] pt-2.5 dark:border-[#27303D]">
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-[#E5E8EB] pt-2.5 dark:border-[#27303D]">
         <span className="text-[12px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
           남은 미배분 금액
         </span>
@@ -2754,7 +2777,7 @@ function BudgetZeroCard({
       <Button
         type="button"
         disabled={busy}
-        className="mt-3 h-10 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+        className="mt-3 h-10 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
         onClick={() => {
           const allocations: Record<string, number> = {};
           for (const bucket of plan.buckets) {
@@ -2790,7 +2813,7 @@ function SideIncomeSplitCard({
     <Card>
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[14px] font-bold">
-          <Trophy className="size-4 text-[#0D8A63]" />
+          <Trophy className="size-4 text-[var(--ledger-accent-text)]" />
           부업 수입 자동 분배
         </p>
         <span className="shrink-0 text-[11px] font-semibold text-[#8B95A1]">
@@ -2801,23 +2824,23 @@ function SideIncomeSplitCard({
       {sideItems.length === 0 ? (
         <button
           type="button"
-          className="mt-2.5 w-full rounded-xl border border-dashed border-[#CFD6DE] px-3.5 py-3 text-left text-[12.5px] font-medium text-[#7C8794] dark:border-[#27303D]"
+          className="mt-2.5 w-full rounded-xl border border-dashed border-[#CFD6DE] px-3.5 py-3 text-left text-[12.5px] font-medium text-[#6B7684] dark:border-[#27303D]"
           onClick={onAddSide}
         >
           이번 달 부업 수입이 없어요.{" "}
-          <span className="font-semibold text-[#0D8A63]">부업 기록하기 →</span>
+          <span className="font-semibold text-[var(--ledger-accent-text)]">부업 기록하기 →</span>
         </button>
       ) : (
-        <ul className="mt-2.5 space-y-1.5">
+        <ul className="mt-2 divide-y divide-[#F2F4F6] border-t border-[#F2F4F6] dark:divide-[#1E2632] dark:border-[#1E2632]">
           {sideItems.map((item) => {
             const split = splitIds.has(item.id);
             return (
               <li
                 key={item.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#DDE2E7] bg-[#F7F9FA] px-3 py-2.5 dark:border-[#27303D] dark:bg-[#1B222D]"
+                className="flex items-center justify-between gap-2 py-2.5"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+                  <span className="block truncate text-[12.5px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
                     {item.memo || "부업"}
                   </span>
                   <span className="block text-[11px] text-[#8B95A1]">
@@ -2833,7 +2856,7 @@ function SideIncomeSplitCard({
                     type="button"
                     size="sm"
                     disabled={busyId === item.id}
-                    className="shrink-0 rounded-lg bg-[#0D8A63] text-[11.5px] text-white hover:bg-[#0A7050]"
+                    className="shrink-0 rounded-lg bg-[var(--ledger-primary)] text-[11.5px] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
                     onClick={() => onSplit(item.id)}
                   >
                     자동 분배하기
@@ -2980,7 +3003,7 @@ function GoalsPane({
   const cardCount = (dash.cardSpend ?? []).length;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-0">
       <DebtGaugeCard
         debt={dash.debt}
         hide={hide}
@@ -2988,12 +3011,14 @@ function GoalsPane({
         onRepay={() => setRepayOpen(true)}
       />
 
-      <JarCards
-        jars={dash.savingsJars ?? []}
-        hide={hide}
-        onOpen={(id) => setJarSheet(id)}
-        onAdd={() => setJarSheet("new")}
-      />
+      <div className="border-b border-[#E5E8EB] py-3 dark:border-[#1E2632]">
+        <JarCards
+          jars={dash.savingsJars ?? []}
+          hide={hide}
+          onOpen={(id) => setJarSheet(id)}
+          onAdd={() => setJarSheet("new")}
+        />
+      </div>
 
       <ResistDexCard
         summary={dash.resistSummary}
@@ -3147,7 +3172,7 @@ function GoalsPane({
         action={
           <button
             type="button"
-            className="py-1 text-[12px] font-semibold text-[#0D8A63]"
+            className="py-1 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
             onClick={onAddCategory}
           >
             추가
@@ -3178,7 +3203,7 @@ function GoalsPane({
           </p>
           <button
             type="button"
-            className="mt-2 text-[12px] font-semibold text-[#0D8A63]"
+            className="mt-2 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
             onClick={onOpenMoney}
           >
             월급 배분 미리 설정하기 →
@@ -3192,7 +3217,7 @@ function GoalsPane({
         action={
           <button
             type="button"
-            className="py-1 text-[12px] font-semibold text-[#0D8A63]"
+            className="py-1 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
             onClick={onAddGoal}
           >
             추가
@@ -3218,7 +3243,7 @@ function GoalsPane({
               >
                 <div className="mb-1 flex items-center justify-between text-[13px]">
                   <span className="font-medium">{goal.name}</span>
-                  <span className="font-semibold text-[#0D8A63]">
+                  <span className="font-semibold text-[var(--ledger-accent-text)]">
                     {formatRatio(goal.ratio)}
                   </span>
                 </div>
@@ -3324,7 +3349,7 @@ function GoalsPane({
         action={
           <button
             type="button"
-            className="py-1 text-[12px] font-semibold text-[#0D8A63]"
+            className="py-1 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
             onClick={onGoSettingsCards}
           >
             설정에서 관리
@@ -3439,7 +3464,7 @@ function GoalsPane({
           onClick={onOpenBills}
         >
           <span className="text-[12px] text-[#8B95A1]">고정비와 구독을 관리하거나 추가해요</span>
-          <span className="shrink-0 text-[12px] font-semibold text-[#0D8A63]">관리</span>
+          <span className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]">관리</span>
         </button>
       </AccordionSection>
 
@@ -3519,7 +3544,7 @@ function CashflowGlance({
         onClick={onAddSide}
       >
         <span className="text-[13px] text-[#4E5968] dark:text-[#C5CDD6]">부수익</span>
-        <span className="text-[14px] font-extrabold text-[#0D8A63]">
+        <span className="text-[14px] font-extrabold text-[var(--ledger-accent-text)]">
           {money(dash.monthSideIncome, hide)}
         </span>
       </button>
@@ -3574,7 +3599,7 @@ function MonthFlow({
       label: "하루 평균",
       value: money(dash.dailyAverageSpend, hide),
       hint: `${dash.elapsedDays}일 기준 · 생활비만`,
-      tone: "text-[#111418] dark:text-[#F2F4F6]",
+      tone: "text-[#191F28] dark:text-[#F2F4F6]",
     },
     {
       label: "가장 많이 쓴 곳",
@@ -3583,7 +3608,7 @@ function MonthFlow({
         dash.topSpendAmount > 0
           ? `${dash.topSpendName} · ${formatRatio(dash.topSpendRatio)}`
           : "기록을 넣으면 보입니다",
-      tone: "text-[#111418] dark:text-[#F2F4F6]",
+      tone: "text-[#191F28] dark:text-[#F2F4F6]",
     },
   ];
 
@@ -3594,7 +3619,7 @@ function MonthFlow({
         {rows.map((row) => (
           <div key={row.label} className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-[#111418] dark:text-[#F2F4F6]">
+              <p className="text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
                 {row.label}
               </p>
               <p className="text-[12px] text-[#8B95A1]">{row.hint}</p>
@@ -3608,7 +3633,7 @@ function MonthFlow({
           onClick={onOpenCalendar}
         >
           <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-[#111418] dark:text-[#F2F4F6]">
+            <p className="text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
               무지출 데이
             </p>
             <p className="text-[12px] text-[#8B95A1]">
@@ -3618,7 +3643,7 @@ function MonthFlow({
           <p
             className={cn(
               "shrink-0 text-[15px] font-extrabold",
-              hasMonthExpense ? "text-[#0D8A63]" : "text-[#8B95A1]",
+              hasMonthExpense ? "text-[var(--ledger-accent-text)]" : "text-[#8B95A1]",
             )}
           >
             {hasMonthExpense ? `${dash.noSpendDays}일` : "—"}
@@ -3707,7 +3732,7 @@ function SmsPasteModal({
           value={raw}
           onChange={(e) => setRaw(e.target.value)}
           placeholder="[Web발신] 신한카드(1234) 승인 12,500원(일시불) 12/22 12:30 스타벅스"
-          className="min-h-[96px] w-full resize-none rounded-2xl border border-[#DDE2E7] bg-white px-3.5 py-3 text-[13px] leading-5 font-medium text-[#111418] outline-none placeholder:text-[#B0B8C1] focus-visible:border-[#0D8A63] focus-visible:ring-3 focus-visible:ring-[#0D8A63]/15 dark:border-[#27303D] dark:bg-[#1B222D] dark:text-[#F2F4F6]"
+          className="min-h-[96px] w-full resize-none rounded-2xl border border-[#E5E8EB] bg-white px-3.5 py-3 text-[13px] leading-5 font-medium text-[#191F28] outline-none placeholder:text-[#B0B8C1] focus-visible:border-[var(--ledger-accent)] focus-visible:ring-3 focus-visible:ring-[#22C55E]/20 dark:border-[#27303D] dark:bg-[#1B222D] dark:text-[#F2F4F6]"
         />
         {parsed ? (
           <Card className="space-y-1.5">
@@ -3752,7 +3777,7 @@ function SmsPasteModal({
         <Button
           type="button"
           disabled={!canApply}
-          className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => {
             if (!parsed || !parsed.amount || !category) return;
             onApply({
@@ -3823,9 +3848,9 @@ function QuickAdd({
 
   return (
     <>
-      <Card className="px-3 py-2.5">
+      <Card className="px-0 py-3">
         <div className="flex items-center gap-1.5">
-          <div className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border border-transparent bg-[#F2F4F6] px-3 transition-colors focus-within:border-[#0D8A63] focus-within:ring-3 focus-within:ring-[#0D8A63]/15 dark:bg-[#1B222D] dark:focus-within:border-[#14B88A] dark:focus-within:ring-[#14B88A]/20">
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border border-transparent bg-[#F2F4F6] px-3 transition-colors focus-within:border-[var(--ledger-accent)] focus-within:ring-3 focus-within:ring-[#22C55E]/20 dark:bg-[#1B222D]">
             <input
               value={amount}
               onChange={(e) => setAmount(formatWonInput(e.target.value))}
@@ -3837,14 +3862,14 @@ function QuickAdd({
               placeholder="금액"
               inputMode="numeric"
               aria-label="금액"
-              className="min-w-0 flex-1 bg-transparent text-[16px] font-bold tracking-tight tabular-nums text-[#111418] outline-none placeholder:text-[13px] placeholder:font-medium placeholder:text-[#B0B8C1] dark:text-[#E8EDF2] dark:placeholder:text-[#5B6673]"
+              className="min-w-0 flex-1 bg-transparent text-[16px] font-bold tracking-tight tabular-nums text-[#191F28] outline-none placeholder:text-[13px] placeholder:font-medium placeholder:text-[#B0B8C1] dark:text-[#E8EDF2] dark:placeholder:text-[#5B6673]"
             />
             <span className="shrink-0 text-[13px] font-semibold text-[#8B95A1]">원</span>
           </div>
           <Button
             type="button"
             disabled={saving}
-            className="h-11 shrink-0 rounded-xl bg-[#0D8A63] px-4 text-white hover:bg-[#0A7050]"
+            className="h-11 shrink-0 rounded-xl bg-[var(--ledger-primary)] px-4 text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
             onClick={() => void saveCompact()}
           >
             저장
@@ -3853,7 +3878,7 @@ function QuickAdd({
             type="button"
             aria-label="상세 입력"
             title="상세 입력"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#DDE2E7] bg-white text-[#4E5968] transition-colors hover:bg-[#F2F4F6] dark:border-[#27303D] dark:bg-[#1B222D] dark:text-[#C5CDD6]"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#E5E8EB] bg-white text-[#4E5968] transition-colors hover:bg-[#F2F4F6] dark:border-[#27303D] dark:bg-[#1B222D] dark:text-[#C5CDD6]"
             onClick={() => setDetailOpen(true)}
           >
             <Plus className="size-5" />
@@ -3897,6 +3922,7 @@ function QuickAddDetailModal({
   const [installmentMonths, setInstallmentMonths] = useState(1);
   const [reward, setReward] = useState(false);
   const [excluded, setExcluded] = useState(false);
+  const [resellBuy, setResellBuy] = useState(false);
   const [txDate, setTxDate] = useState(date);
   const [smsOpen, setSmsOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -3913,35 +3939,55 @@ function QuickAddDetailModal({
     if (next === "income") {
       setInstallmentMonths(1);
       setReward(false);
+      setResellBuy(false);
     }
   }
 
   async function save() {
-    if (parsedAmount <= 0 || !categoryId || saving) return;
+    if (parsedAmount <= 0 || saving) return;
+    if (!resellBuy && !categoryId) return;
     const categoryName =
       cats.find((c) => c.id === categoryId)?.name ?? (mode === "income" ? "수입" : "지출");
+    const isResell = mode === "expense" && resellBuy;
     setSaving(true);
     try {
-      const result = await onSubmit({
-        action: "add_tx",
-        date: txDate,
-        type: mode,
-        amount: parsedAmount,
-        categoryId,
-        cardId: mode === "income" ? "" : cardId,
-        memo,
-        isReward: mode === "expense" && reward,
-        excludedFromBudget: excluded,
-        installmentMonths: mode === "expense" ? installmentMonths : 1,
-      });
+      const result = await onSubmit(
+        isResell
+          ? {
+              action: "add_resell_buy",
+              date: txDate,
+              title: memo.trim() || "리셀 매입",
+              costAmount: parsedAmount,
+              categoryId,
+              cardId,
+            }
+          : {
+              action: "add_tx",
+              date: txDate,
+              type: mode,
+              amount: parsedAmount,
+              categoryId,
+              cardId: mode === "income" ? "" : cardId,
+              memo,
+              isReward: mode === "expense" && reward,
+              excludedFromBudget: excluded,
+              installmentMonths: mode === "expense" ? installmentMonths : 1,
+            },
+      );
       if (!result) return;
       if (mode === "expense" && typeof window !== "undefined") {
         window.localStorage.setItem(LAST_CARD_KEY, cardId);
       }
-      onSaved(
-        `${categoryName} ${mode === "income" ? "+" : ""}${hideAmounts ? "••••" : formatWon(parsedAmount)} 저장했어요`,
-        result.createdId,
-      );
+      if (isResell) {
+        onSaved(
+          `리셀 매입 ${hideAmounts ? "••••" : formatWon(parsedAmount)} 등록했어요`,
+        );
+      } else {
+        onSaved(
+          `${categoryName} ${mode === "income" ? "+" : ""}${hideAmounts ? "••••" : formatWon(parsedAmount)} 저장했어요`,
+          result.createdId,
+        );
+      }
       onClose();
     } finally {
       setSaving(false);
@@ -3988,7 +4034,7 @@ function QuickAddDetailModal({
             <Button
               type="button"
               disabled={saving}
-              className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+              className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
               onClick={() => void save()}
             >
               저장
@@ -4010,7 +4056,7 @@ function QuickAddDetailModal({
                   className={cn(
                     "rounded-lg py-2 text-[12.5px] font-semibold transition-colors",
                     mode === item.id
-                      ? "bg-white text-[#111418] shadow-sm dark:bg-[#161B24] dark:text-[#E8EDF2]"
+                      ? "bg-white text-[#191F28] shadow-sm dark:bg-[#161B24] dark:text-[#E8EDF2]"
                       : item.id === "income"
                         ? "tone-text-ok"
                         : "text-[#8B95A1]",
@@ -4022,7 +4068,7 @@ function QuickAddDetailModal({
             </div>
             <button
               type="button"
-              className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#E6F4EE] px-2.5 text-[12px] font-semibold text-[#0A7050] dark:bg-[#123227] dark:text-[#7FE0BF]"
+              className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--ledger-accent-soft)] px-2.5 text-[12px] font-semibold text-[var(--ledger-accent-text)] dark:text-[var(--ledger-accent-text)]"
               onClick={() => setSmsOpen(true)}
             >
               <ClipboardPaste className="size-3.5" />
@@ -4039,7 +4085,7 @@ function QuickAddDetailModal({
                     key={`${item.categoryId}-${item.amount}-${item.memo}`}
                     type="button"
                     disabled={saving}
-                    className="max-w-full truncate rounded-full border border-[#DDE2E7] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#4E5968] disabled:opacity-60 dark:border-[#27303D] dark:bg-[#1B222D] dark:text-[#C5CDD6]"
+                    className="max-w-full truncate rounded-full border border-[#E5E8EB] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#4E5968] disabled:opacity-60 dark:border-[#27303D] dark:bg-[#1B222D] dark:text-[#C5CDD6]"
                     onClick={() => void savePreset(item)}
                   >
                     {item.categoryName} {formatWon(item.amount)}
@@ -4053,6 +4099,20 @@ function QuickAddDetailModal({
           <WonInput value={amount} onChange={setAmount} placeholder="금액" />
           <QuickAmountButtons amount={amount} onAdd={setAmount} />
 
+          {mode === "expense" ? (
+            <div className="border-y border-[#E5E8EB] py-2.5 dark:border-[#1E2632]">
+              <ToggleSwitch
+                label="리셀 매입"
+                checked={resellBuy}
+                onChange={setResellBuy}
+              />
+              <p className="mt-1 text-[11px] leading-4 text-[#8B95A1]">
+                생활비·예산에서는 빼고 카드 사용·실적에는 넣어요. 판매하면 순수익만 정산해요.
+              </p>
+            </div>
+          ) : null}
+
+          {!(mode === "expense" && resellBuy) ? (
           <div className="grid grid-cols-3 gap-1.5">
             {cats.map((c) => (
               <button
@@ -4062,7 +4122,7 @@ function QuickAddDetailModal({
                 className={cn(
                   "flex h-9 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-semibold",
                   categoryId === c.id
-                    ? "bg-[#111418] text-white dark:bg-[#E8EDF2] dark:text-[#111418]"
+                    ? "bg-[#191F28] text-white dark:bg-[#E8EDF2] dark:text-[#111418]"
                     : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
                 )}
               >
@@ -4071,11 +4131,18 @@ function QuickAddDetailModal({
               </button>
             ))}
           </div>
+          ) : null}
 
           <Input
             value={memo}
             onChange={(e) => setMemo(e.target.value)}
-            placeholder={mode === "income" ? "어디서 들어왔는지" : "사용처"}
+            placeholder={
+              mode === "income"
+                ? "어디서 들어왔는지"
+                : resellBuy
+                  ? "품목명 (예: 한정판 스니커즈)"
+                  : "사용처"
+            }
           />
 
           <Input
@@ -4093,7 +4160,7 @@ function QuickAddDetailModal({
                 className={cn(
                   "rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
                   cardId === ""
-                    ? "bg-[#111418] text-white dark:bg-[#E8EDF2] dark:text-[#111418]"
+                    ? "bg-[#191F28] text-white dark:bg-[#E8EDF2] dark:text-[#111418]"
                     : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
                 )}
               >
@@ -4133,7 +4200,7 @@ function QuickAddDetailModal({
                       className={cn(
                         "rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
                         installmentMonths === opt.months
-                          ? "bg-[#111418] text-white dark:bg-[#E8EDF2] dark:text-[#111418]"
+                          ? "bg-[#191F28] text-white dark:bg-[#E8EDF2] dark:text-[#111418]"
                           : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
                       )}
                     >
@@ -4159,15 +4226,21 @@ function QuickAddDetailModal({
             </>
           ) : null}
 
-          <label className="flex items-start gap-2 px-1 text-[13px]">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              checked={excluded}
-              onChange={(e) => setExcluded(e.target.checked)}
-            />
-            <span>통계/예산에서 제외 (정산·환급 등)</span>
-          </label>
+          {mode === "expense" && resellBuy ? (
+            <p className="px-1 text-[11.5px] text-[#8B95A1]">
+              리셀 매입은 생활비·예산에서 자동 제외되고, 판매 정산 때 순수익만 부업 수입으로 잡혀요.
+            </p>
+          ) : (
+            <label className="flex items-start gap-2 px-1 text-[13px]">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={excluded}
+                onChange={(e) => setExcluded(e.target.checked)}
+              />
+              <span>통계/예산에서 제외 (정산·환급 등)</span>
+            </label>
+          )}
         </ModalShell>
       </AnimatedModal>
       {smsOpen ? (
@@ -4389,18 +4462,18 @@ function HeroAmount({
 }) {
   return (
     <div className="min-w-0">
-      <p className="text-[12px] font-medium text-[#8B95A1]">{label}</p>
+      <p className="text-[12px] font-semibold text-[#8B95A1]">{label}</p>
       <p className="mt-1.5 flex items-baseline gap-0.5 whitespace-nowrap">
         {hide ? (
-          <span className="text-[24px] leading-none font-bold tracking-tight tabular-nums text-[#111418] sm:text-[26px] dark:text-[#F2F4F6]">
+          <span className="text-[27px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] sm:text-[30px] dark:text-[#F2F4F6]">
             ••••
           </span>
         ) : (
           <>
-            <span className="text-[24px] leading-none font-bold tracking-tight tabular-nums text-[#111418] sm:text-[26px] dark:text-[#F2F4F6]">
+            <span className="text-[27px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] sm:text-[30px] dark:text-[#F2F4F6]">
               {formatWonNumber(amount)}
             </span>
-            <span className="text-[13px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
+            <span className="text-[13px] font-semibold text-[#6B7684] dark:text-[#8B95A1]">
               원
             </span>
           </>
@@ -4429,21 +4502,21 @@ function TodayHero({
   const weekDaily = dailyAllowance(dash.weekLivingLeft, dash.today, dash.weekEnd);
 
   return (
-    <div className="rounded-[14px] border border-[#DDE2E7] bg-white px-4 pt-4 pb-3.5 shadow-[0_1px_2px_rgba(17,20,24,0.03)] dark:border-[#27303D] dark:bg-[#161B24] dark:shadow-none">
+    <div className="border-b border-[#E5E8EB] pb-4 dark:border-[#1E2632]">
       <div className="flex items-start justify-between gap-3">
         <div className="grid min-w-0 flex-1 grid-cols-2 gap-3">
-          <HeroAmount label="이번 달 쓴 금액" amount={dash.monthExpense} hide={hide} />
-          <HeroAmount label="오늘 쓴 금액" amount={dash.todayExpense} hide={hide} />
+          <HeroAmount label="이번 달" amount={dash.monthExpense} hide={hide} />
+          <HeroAmount label="오늘" amount={dash.todayExpense} hide={hide} />
         </div>
         {warming ? (
-          <span className="mt-0.5 shrink-0 rounded-full bg-[#F2F4F6] px-2 py-0.5 text-[10.5px] font-bold text-[#8B95A1] dark:bg-[#27303D]">
+          <span className="mt-0.5 shrink-0 text-[11px] font-semibold text-[#8B95A1]">
             워밍업
           </span>
         ) : null}
       </div>
 
       {dash.monthIncome > 0 ? (
-        <p className="mt-2 flex items-baseline gap-1.5 text-[12px] font-semibold text-[#8B95A1]">
+        <p className="mt-2.5 flex items-baseline gap-1.5 text-[12px] font-medium text-[#8B95A1]">
           이번 달 수입{" "}
           <span className="text-[13px] font-bold tabular-nums tone-text-ok">
             +{money(dash.monthIncome, hide)}
@@ -4451,7 +4524,7 @@ function TodayHero({
         </p>
       ) : null}
 
-      <div className="mt-3.5 border-t border-[#F2F4F6] pt-3 dark:border-[#27303D]">
+      <div className="mt-4">
         {hasBudget ? (
           <>
             <div className="flex items-center justify-between gap-2">
@@ -4502,23 +4575,23 @@ function TodayHero({
                 </span>
               </div>
             </div>
-            <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-              <div className="rounded-xl bg-[#F7F9FA] px-2.5 py-2 dark:bg-[#1B222D]">
+            <div className="mt-3 grid grid-cols-3 divide-x divide-[#F2F4F6] dark:divide-[#1E2632]">
+              <div className="pr-2">
                 <p className="text-[10.5px] font-medium text-[#8B95A1]">이번 주 예산</p>
-                <p className="mt-0.5 text-[12.5px] font-bold text-[#111418] dark:text-[#F2F4F6]">
+                <p className="mt-0.5 text-[13px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                   {money(dash.weeklyLivingBudget, hide)}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#F7F9FA] px-2.5 py-2 dark:bg-[#1B222D]">
+              <div className="px-2">
                 <p className="text-[10.5px] font-medium text-[#8B95A1]">이번 주 마감</p>
-                <p className="mt-0.5 text-[12.5px] font-bold text-[#111418] dark:text-[#F2F4F6]">
+                <p className="mt-0.5 text-[13px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                   {weekDday}
                 </p>
                 <p className="text-[10px] text-[#8B95A1]">{formatKoreanDateShort(dash.weekEnd)}</p>
               </div>
-              <div className="rounded-xl bg-[#F7F9FA] px-2.5 py-2 dark:bg-[#1B222D]">
+              <div className="pl-2">
                 <p className="text-[10.5px] font-medium text-[#8B95A1]">하루 권장</p>
-                <p className={cn("mt-0.5 text-[12.5px] font-bold", toneText(weekTone))}>
+                <p className={cn("mt-0.5 text-[13px] font-bold tabular-nums", toneText(weekTone))}>
                   {money(weekDaily, hide)}
                 </p>
                 <p className="text-[10px] text-[#8B95A1]">{weekDaysLeft}일 남음</p>
@@ -4536,7 +4609,7 @@ function TodayHero({
               </p>
               <button
                 type="button"
-                className="shrink-0 text-[11.5px] font-semibold text-[#0D8A63]"
+                className="shrink-0 text-[11.5px] font-semibold text-[var(--ledger-accent-text)]"
                 onClick={onOpenMoney}
               >
                 월급 배분 보기
@@ -4547,13 +4620,13 @@ function TodayHero({
           <div className="flex items-center justify-between gap-2">
             <p className="text-[12px] text-[#8B95A1]">
               이번 주 사용액{" "}
-              <b className="ml-0.5 text-[13px] font-bold text-[#111418] dark:text-[#F2F4F6]">
+              <b className="ml-0.5 text-[13px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
                 {money(dash.weekExpense, hide)}
               </b>
             </p>
             <button
               type="button"
-              className="shrink-0 text-[12px] font-semibold text-[#0D8A63]"
+              className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
               onClick={onOpenMoney}
             >
               {warming ? "월급 배분 미리 설정하기 →" : "월급 배분 설정하기 →"}
@@ -4582,10 +4655,10 @@ function CheerPhotoStrip({
       ? "오늘은 아직 0원! 완벽한 무지출 페이스"
       : `오늘 ${money(dash.todayExpense, hide)} 썼어`;
   return (
-    <Card className="px-3.5 py-3">
+    <Card className="px-0 py-3">
       <div className="flex items-center gap-3">
         <div className="relative w-[64px] shrink-0">
-          <div className="aspect-square overflow-hidden rounded-[14px] border border-[#DDE2E7] bg-[#F2F4F6] dark:border-[#27303D] dark:bg-[#1B222D]">
+          <div className="aspect-square overflow-hidden rounded-[14px] border border-[#E5E8EB] bg-[#F2F4F6] dark:border-[#27303D] dark:bg-[#1B222D]">
             {photo ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
@@ -4609,7 +4682,7 @@ function CheerPhotoStrip({
               type="button"
               aria-label="응원 사진 바꾸기"
               title="다른 사진"
-              className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-white text-[#7C8794] shadow-[0_2px_8px_rgba(17,20,24,0.14)] ring-1 ring-black/[0.06] dark:bg-[#1B222D] dark:text-[#B8C2CE]"
+              className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-white text-[#6B7684] shadow-[0_2px_8px_rgba(17,20,24,0.14)] ring-1 ring-black/[0.06] dark:bg-[#1B222D] dark:text-[#B8C2CE]"
               onClick={() => setIndex((i) => (i + 1) % photos.length)}
             >
               <Shuffle className="size-3" />
@@ -4617,14 +4690,14 @@ function CheerPhotoStrip({
           ) : null}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-extrabold tracking-tight text-[#111418] dark:text-[#E8EDF2]">
+          <p className="text-[13px] font-extrabold tracking-tight text-[#191F28] dark:text-[#E8EDF2]">
             원필이가 오늘도 응원해!
           </p>
-          <p className="mt-1 text-[12px] leading-4 font-medium text-[#7C8794]">{statusLine}</p>
+          <p className="mt-1 text-[12px] leading-4 font-medium text-[#6B7684]">{statusLine}</p>
           {!photo ? (
             <button
               type="button"
-              className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#0D8A63]"
+              className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--ledger-accent-text)]"
               onClick={onOpenSettings}
             >
               <ImagePlus className="size-3.5" />
@@ -4679,7 +4752,7 @@ function PrepayPickerSheet({
           <Button
             type="button"
             disabled={selected.size === 0 || localBusy || busy}
-            className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+            className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
             onClick={async () => {
               if (selected.size === 0 || localBusy) return;
               setLocalBusy(true);
@@ -4704,7 +4777,7 @@ function PrepayPickerSheet({
               <span>고를 내역 {items.length}건</span>
               <button
                 type="button"
-                className="text-[#0D8A63]"
+                className="text-[var(--ledger-accent-text)]"
                 onClick={() =>
                   setSelected(
                     allSelected ? new Set() : new Set(items.map((item) => item.id)),
@@ -4727,22 +4800,22 @@ function PrepayPickerSheet({
                       className={cn(
                         "flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
                         on
-                          ? "border-[#0D8A63] bg-[#F1F8F5] dark:border-[#14B88A] dark:bg-[#123227]/60"
-                          : "border-[#DDE2E7] bg-white dark:border-[#27303D] dark:bg-[#1B222D]",
+                          ? "border-[var(--ledger-accent)] bg-[var(--ledger-accent-soft)]"
+                          : "border-[#E5E8EB] bg-white dark:border-[#27303D] dark:bg-[#1B222D]",
                       )}
                     >
                       <span
                         className={cn(
                           "grid size-5 shrink-0 place-items-center rounded-md border",
                           on
-                            ? "border-[#0D8A63] bg-[#0D8A63] text-white"
+                            ? "border-[var(--ledger-accent-strong)] bg-[var(--ledger-accent-strong)] text-white"
                             : "border-[#CFD6DE] text-transparent dark:border-[#3A4350]",
                         )}
                       >
                         <Check className="size-3.5" strokeWidth={3} />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+                        <span className="block truncate text-[13px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
                           {item.memo || item.categoryName}
                         </span>
                         <span className="block text-[11px] text-[#8B95A1]">
@@ -4752,7 +4825,7 @@ function PrepayPickerSheet({
                             : ""}
                         </span>
                       </span>
-                      <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+                      <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
                         {money(item.amount, hide)}
                       </span>
                     </button>
@@ -4763,7 +4836,7 @@ function PrepayPickerSheet({
             <div className="rounded-xl bg-[#F7F9FA] px-3.5 py-2.5 dark:bg-[#1B222D]">
               <p className="flex items-center justify-between text-[12px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
                 <span>선택 합계</span>
-                <span className="font-extrabold text-[#111418] dark:text-[#E8EDF2]">
+                <span className="font-extrabold text-[#191F28] dark:text-[#E8EDF2]">
                   {money(total, hide)}
                 </span>
               </p>
@@ -4840,6 +4913,8 @@ function TodayTab({
   const [cardPickOpen, setCardPickOpen] = useState(false);
   const [prepayPickerOpen, setPrepayPickerOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [resellOpen, setResellOpen] = useState(false);
+  const pendingResell = (dash.resellItems ?? []).filter((item) => item.status === "pending");
   const goals = dash.savingsGoals ?? [];
   const emergencyRatio =
     dash.emergencyTarget > 0 ? dash.settings.emergencySaved / dash.emergencyTarget : 0;
@@ -4856,7 +4931,7 @@ function TodayTab({
     : [];
   const activeExcluded = activeItems.filter((item) => item.excludedFromBudget).length;
   const activeName = activeSpend?.name ?? activeCard?.name ?? "카드";
-  const activeColor = activeSpend?.color ?? activeCard?.color ?? "#0D8A63";
+  const activeColor = activeSpend?.color ?? activeCard?.color ?? "#22C55E";
   const activeBenefit = activeSpend?.benefit ?? activeCard?.benefit ?? "";
   const activeTotal = activeSpend
     ? activeSpend.spent
@@ -4923,8 +4998,8 @@ function TodayTab({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#E4E8EC] p-1 dark:bg-[#1B222D]">
+    <div className="space-y-0">
+      <div className="flex gap-5 border-b border-[#E5E8EB] dark:border-[#1E2632]">
         {(
           [
             { id: "today", label: "오늘" },
@@ -4939,42 +5014,50 @@ function TodayTab({
               if (item.id !== "today" && selectMode) exitSelect();
             }}
             className={cn(
-              "rounded-lg py-2 text-[13px] font-semibold transition-colors",
+              "relative pb-2.5 text-[14px] font-bold transition-colors",
               pane === item.id
-                ? "bg-white text-[#111418] shadow-sm dark:bg-[#161B24] dark:text-[#E8EDF2]"
-                : "text-[#7C8794]",
+                ? "text-[#191F28] dark:text-[#F2F4F6]"
+                : "text-[#8B95A1]",
             )}
           >
             {item.label}
+            {pane === item.id ? (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--ledger-accent)]"
+              />
+            ) : null}
           </button>
         ))}
       </div>
 
       {pane === "goals" ? (
-        <GoalsPane
-          dash={dash}
-          hide={hide}
-          goals={goals}
-          emergencyRatio={emergencyRatio}
-          onAction={onAction}
-          onPink={onPink}
-          onOpenGoal={onOpenGoal}
-          onAddGoal={onAddGoal}
-          onOpenMoney={onOpenMoney}
-          onOpenCategory={onOpenCategory}
-          onAddCategory={onAddCategory}
-          onOpenBills={onOpenBills}
-          onAddSalary={onAddSalary}
-          onAddSide={onAddSide}
-          onOpenCardSettings={onOpenCardSettings}
-          onGoSettingsCards={onGoSettingsCards}
-          onOpenSettings={onOpenSettings}
-          onBuy={onBuy}
-          onResist={onResist}
-          onToast={onToast}
-        />
+        <div className="pt-3">
+          <GoalsPane
+            dash={dash}
+            hide={hide}
+            goals={goals}
+            emergencyRatio={emergencyRatio}
+            onAction={onAction}
+            onPink={onPink}
+            onOpenGoal={onOpenGoal}
+            onAddGoal={onAddGoal}
+            onOpenMoney={onOpenMoney}
+            onOpenCategory={onOpenCategory}
+            onAddCategory={onAddCategory}
+            onOpenBills={onOpenBills}
+            onAddSalary={onAddSalary}
+            onAddSide={onAddSide}
+            onOpenCardSettings={onOpenCardSettings}
+            onGoSettingsCards={onGoSettingsCards}
+            onOpenSettings={onOpenSettings}
+            onBuy={onBuy}
+            onResist={onResist}
+            onToast={onToast}
+          />
+        </div>
       ) : (
-        <>
+        <div className="pt-1">
           <CheerPhotoStrip dash={dash} hide={hide} onOpenSettings={onOpenSettings} />
 
           <TodayHero dash={dash} hide={hide} onOpenMoney={onOpenMoney} />
@@ -4987,25 +5070,49 @@ function TodayTab({
             onSaved={onQuickSaved}
           />
 
-          <TodayCardStrip
-            dash={dash}
-            hide={hide}
-            activeCardId={activeCardId}
-            onToggle={(cardId) =>
-              setActiveCardId((current) => (current === cardId ? null : cardId))
-            }
-            onGoSettings={onGoSettingsCards}
-          />
+          {pendingResell.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setResellOpen(true)}
+              className="flex w-full items-center justify-between gap-2 border-b border-[#E5E8EB] py-3 text-left dark:border-[#1E2632]"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Package className="size-4 shrink-0 text-[var(--ledger-accent-text)]" />
+                <span className="truncate text-[13px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
+                  판매 대기 {pendingResell.length}건
+                </span>
+                <span className="truncate text-[11.5px] text-[#8B95A1]">
+                  매입 {money(pendingResell.reduce((sum, item) => sum + item.costAmount, 0), hide)}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-0.5 text-[12px] font-semibold text-[var(--ledger-accent-text)]">
+                판매 정산
+                <ArrowRight className="size-3.5" />
+              </span>
+            </button>
+          ) : null}
+
+          <div className="border-b border-[#E5E8EB] py-3 dark:border-[#1E2632]">
+            <TodayCardStrip
+              dash={dash}
+              hide={hide}
+              activeCardId={activeCardId}
+              onToggle={(cardId) =>
+                setActiveCardId((current) => (current === cardId ? null : cardId))
+              }
+              onGoSettings={onGoSettingsCards}
+            />
+          </div>
 
           {activeCardId && activeBenefit ? (
-            <BenefitTags benefit={activeBenefit} className="-mt-1 px-1" />
+            <BenefitTags benefit={activeBenefit} className="pt-2.5" />
           ) : null}
 
           {activeCardId ? (
             <Card>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+                  <p className="flex items-center gap-1.5 text-[13px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
                     <span
                       className="size-2.5 shrink-0 rounded-full"
                       style={{ background: activeColor }}
@@ -5021,7 +5128,7 @@ function TodayTab({
                   {activeItems.length > 0 && !selectMode ? (
                     <button
                       type="button"
-                      className="rounded-full bg-[#F2F4F6] px-2.5 py-1 text-[11.5px] font-semibold text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]"
+                      className="text-[11.5px] font-semibold text-[#8B95A1]"
                       onClick={enterSelect}
                     >
                       선택
@@ -5029,7 +5136,7 @@ function TodayTab({
                   ) : null}
                   <button
                     type="button"
-                    className="shrink-0 text-[12px] font-semibold text-[#0D8A63]"
+                    className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
                     onClick={() => onOpenCardSettings(activeCardId)}
                   >
                     상세/편집
@@ -5037,29 +5144,29 @@ function TodayTab({
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-3 gap-1.5">
-                <div className="rounded-xl bg-[#F7F9FA] px-2.5 py-2 dark:bg-[#1B222D]">
+              <div className="mt-3 grid grid-cols-3 divide-x divide-[#F2F4F6] dark:divide-[#1E2632]">
+                <div className="pr-2">
                   <p className="text-[10.5px] font-medium text-[#8B95A1]">총 쓴 금액</p>
-                  <p className="mt-0.5 text-[13px] font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+                  <p className="mt-0.5 text-[13px] font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
                     {money(activeTotal, hide)}
                   </p>
                 </div>
-                <div className="rounded-xl bg-[#F7F9FA] px-2.5 py-2 dark:bg-[#1B222D]">
+                <div className="px-2">
                   <p className="text-[10.5px] font-medium text-[#8B95A1]">선결제한 금액</p>
-                  <p className="mt-0.5 text-[13px] font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+                  <p className="mt-0.5 text-[13px] font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
                     {money(activePrepaidTotal, hide)}
                   </p>
                 </div>
-                <div className="rounded-xl bg-[#F1F8F5] px-2.5 py-2 dark:bg-[#123227]/60">
-                  <p className="text-[10.5px] font-medium text-[#0A7050] dark:text-[#7FE0BF]">
+                <div className="pl-2">
+                  <p className="text-[10.5px] font-medium text-[#8B95A1]">
                     다음 달 결제 예정
                   </p>
-                  <p className="mt-0.5 text-[13px] font-extrabold tracking-tight tabular-nums text-[#0A7050] dark:text-[#7FE0BF]">
+                  <p className="mt-0.5 text-[13px] font-extrabold tracking-tight tabular-nums text-[var(--ledger-accent-text)]">
                     {money(activeNextExpected, hide)}
                   </p>
                 </div>
               </div>
-              <div className="mt-2 flex items-center justify-between gap-2">
+              <div className="mt-3 flex items-center justify-between gap-2">
                 {activeSpend && activeSpend.performanceTarget > 0 ? (
                   <p
                     className={cn(
@@ -5080,7 +5187,7 @@ function TodayTab({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="shrink-0 rounded-lg border-[#DDE2E7] text-[12px] dark:border-[#27303D]"
+                  className="shrink-0 rounded-lg border-[#E5E8EB] text-[12px] dark:border-[#27303D]"
                   onClick={() => setPrepayPickerOpen(true)}
                 >
                   <CreditCard className="size-3.5" />
@@ -5101,7 +5208,7 @@ function TodayTab({
               </div>
               <button
                 type="button"
-                className="mt-2 text-[11.5px] font-semibold text-[#8B95A1]"
+                className="mt-1 text-[11.5px] font-semibold text-[#8B95A1]"
                 onClick={() => setActiveCardId(null)}
               >
                 필터 해제
@@ -5136,14 +5243,18 @@ function TodayTab({
             </Card>
           ) : null}
 
-          <div className="flex items-center justify-between pt-1">
+          <SectionBand />
+
+          <div className="flex items-center justify-between pt-3 pb-1">
             <p className="text-[14px] font-bold">오늘 기록</p>
-            <div className="flex items-center gap-2">
-              <p className="text-[13px] font-semibold">{money(dash.todayExpense, hide)}</p>
+            <div className="flex items-center gap-3">
+              <p className="text-[13px] font-semibold tabular-nums">
+                {money(dash.todayExpense, hide)}
+              </p>
               {dash.todayItems.length > 0 && !selectMode ? (
                 <button
                   type="button"
-                  className="rounded-full bg-[#F2F4F6] px-2.5 py-1 text-[11.5px] font-semibold text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]"
+                  className="text-[11.5px] font-semibold text-[#8B95A1]"
                   onClick={enterSelect}
                 >
                   선택
@@ -5163,15 +5274,17 @@ function TodayTab({
             onToggleSelect={toggleSelect}
           />
 
+          <div className="h-4" />
+
           {dash.todayRecap.closed ? (
-            <div className="flex items-center gap-2 rounded-xl border border-[#DDE2E7] bg-[#E6F4EE]/60 px-4 py-2.5 dark:border-[#27303D] dark:bg-[#123227]/60">
+            <div className="flex items-center gap-2 border-y border-[#E5E8EB] py-2.5 dark:border-[#1E2632]">
               <button
                 type="button"
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 onClick={onOpenRecap}
               >
-                <CheckCircle2 className="size-4 shrink-0 text-[#0D8A63]" />
-                <span className="truncate text-[13px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+                <CheckCircle2 className="size-4 shrink-0 text-[var(--ledger-accent-text)]" />
+                <span className="truncate text-[13px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
                   오늘 마감 완료
                   {dash.todayRecap.closedAt
                     ? ` · ${formatClockKst(dash.todayRecap.closedAt)}`
@@ -5193,14 +5306,14 @@ function TodayTab({
           ) : (
             <button
               type="button"
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0D8A63] text-[14px] font-bold text-white shadow-[var(--ledger-shadow-btn)] transition-colors hover:bg-[#0A7050]"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--ledger-primary)] text-[14px] font-bold text-[var(--ledger-primary-fg)] transition-colors hover:bg-[var(--ledger-primary-press)]"
               onClick={onOpenRecap}
             >
               <Moon className="size-4" />
               오늘 소비 마감하기
             </button>
           )}
-        </>
+        </div>
       )}
 
       {selectMode ? (
@@ -5248,7 +5361,280 @@ function TodayTab({
           }
         />
       ) : null}
+      {resellOpen ? (
+        <ResellSettleModal
+          open={resellOpen}
+          items={dash.resellItems ?? []}
+          hide={hide}
+          onClose={() => setResellOpen(false)}
+          onAction={onAction}
+          onToast={onToast}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function ResellSettleModal({
+  open,
+  items,
+  hide,
+  onClose,
+  onAction,
+  onToast,
+}: {
+  open: boolean;
+  items: ResellItem[];
+  hide: boolean;
+  onClose: () => void;
+  onAction: (body: Record<string, unknown>) => Promise<PostResult | null>;
+  onToast: (message: string) => void;
+}) {
+  const pending = items.filter((item) => item.status === "pending");
+  const sold = items.filter((item) => item.status === "sold");
+  const [selectedId, setSelectedId] = useState("");
+  const [saleAmount, setSaleAmount] = useState("");
+  const [soldAt, setSoldAt] = useState(todayKeyKst());
+  const [autoSplit, setAutoSplit] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedId(pending[0]?.id ?? "");
+    setSaleAmount("");
+    setSoldAt(todayKeyKst());
+    setAutoSplit(true);
+    setBusy(false);
+    setDeletingId(null);
+    // Reset only when the modal opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const selected =
+    pending.find((item) => item.id === selectedId) ?? pending[0] ?? null;
+  const saleParsed = saleAmount.trim() === "" ? null : parseWonInput(saleAmount);
+  const netProfit =
+    selected && saleParsed != null
+      ? resellNetProfit(selected.costAmount, saleParsed)
+      : null;
+  const tone = netProfit == null ? "even" : resellProfitTone(netProfit);
+  const willSplit = autoSplit && netProfit != null && netProfit > 0;
+
+  async function settle() {
+    if (!selected || saleParsed == null || busy) return;
+    setBusy(true);
+    try {
+      const next = await onAction({
+        action: "settle_resell_sale",
+        id: selected.id,
+        saleAmount: saleParsed,
+        soldAt,
+        autoSplit,
+      });
+      if (!next) return;
+      const profit = resellNetProfit(selected.costAmount, saleParsed);
+      onToast(
+        profit > 0
+          ? willSplit
+            ? `정산 완료 · 순수익 ${formatWon(profit)} 기록하고 자동 분배했어요`
+            : `정산 완료 · 순수익 ${formatWon(profit)}을 부업 수입으로 기록했어요`
+          : profit < 0
+            ? `정산 완료 · 리셀 손실 ${formatWon(-profit)} 표시했어요`
+            : "정산 완료 · 본전이라 기록할 차액이 없어요",
+      );
+      if (pending.length <= 1) onClose();
+      else {
+        setSaleAmount("");
+        setSelectedId(pending.filter((item) => item.id !== selected.id)[0]?.id ?? "");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeItem(item: ResellItem) {
+    if (deletingId || busy) return;
+    setDeletingId(item.id);
+    try {
+      const next = await onAction({ action: "delete_resell_item", id: item.id });
+      if (next) onToast("리셀 항목을 삭제했어요");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  return (
+    <AnimatedModal open={open} onClose={onClose} ariaLabel="판매 정산">
+      <ModalShell
+        title="판매 정산"
+        subtitle="매입가를 뺀 실질 순수익만 기록해요"
+        onClose={onClose}
+      >
+        {pending.length === 0 ? (
+          <p className="py-3 text-[13px] text-[#8B95A1]">판매 대기 중인 리셀이 없어요.</p>
+        ) : (
+          <>
+            {pending.length > 1 ? (
+              <div className="divide-y divide-[#F2F4F6] dark:divide-[#1E2632]">
+                {pending.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedId(item.id)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-2 py-2.5 text-left",
+                      selected?.id === item.id ? "text-[#191F28] dark:text-[#F2F4F6]" : "text-[#8B95A1]",
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={cn(
+                          "size-2 shrink-0 rounded-full",
+                          selected?.id === item.id ? "bg-[var(--ledger-accent)]" : "bg-[#E5E8EB] dark:bg-[#27303D]",
+                        )}
+                      />
+                      <span className="truncate text-[13px] font-semibold">{item.title}</span>
+                    </span>
+                    <span className="shrink-0 text-[12px] font-bold tabular-nums">
+                      매입 {money(item.costAmount, hide)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {selected ? (
+              <>
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="min-w-0 truncate text-[14px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
+                    {selected.title}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={deletingId === selected.id}
+                    className="shrink-0 text-[11.5px] font-semibold text-[#8B95A1] disabled:opacity-50"
+                    onClick={() => void removeItem(selected)}
+                  >
+                    매입 삭제
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                  <span className="text-[#8B95A1]">매입가 · {formatKoreanDateShort(selected.boughtAt)}</span>
+                  <span className="font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                    -{money(selected.costAmount, hide)}
+                  </span>
+                </div>
+
+                <Field label="판매가">
+                  <WonInput value={saleAmount} onChange={setSaleAmount} placeholder="판매한 금액" />
+                </Field>
+                <QuickAmountButtons amount={saleAmount} onAdd={setSaleAmount} />
+                <Field label="판매일">
+                  <Input
+                    type="date"
+                    value={soldAt}
+                    onChange={(e) => setSoldAt(e.target.value)}
+                  />
+                </Field>
+
+                <ToggleSwitch
+                  label="순수익 자동 분배"
+                  checked={autoSplit}
+                  onChange={setAutoSplit}
+                />
+                <p className="-mt-1.5 text-[11px] leading-4 text-[#8B95A1]">
+                  순수익만 빚 · 원필이 저금통 · 여행 저금통에 나눠 담아요.
+                </p>
+
+                <div className="border-y border-[#E5E8EB] py-3 dark:border-[#1E2632]">
+                  <p className="text-[11.5px] font-medium text-[#8B95A1]">정산 미리보기</p>
+                  <p
+                    className={cn(
+                      "mt-1 text-[22px] leading-none font-extrabold tracking-tight tabular-nums",
+                      tone === "profit"
+                        ? "text-[var(--ledger-accent-text)]"
+                        : tone === "loss"
+                          ? "tone-text-over"
+                          : "text-[#6B7684]",
+                    )}
+                  >
+                    {netProfit == null
+                      ? "판매가를 입력해 주세요"
+                      : resellProfitLabel(netProfit)}
+                  </p>
+                  {netProfit != null ? (
+                    <p className="mt-1.5 text-[11.5px] text-[#8B95A1]">
+                      {netProfit > 0
+                        ? willSplit
+                          ? "순수익을 부업 수입으로 기록하고 바로 자동 분배해요"
+                          : "순수익을 부업 수입으로 기록해요"
+                        : netProfit < 0
+                          ? "차액 손실은 '리셀 손실'로 표시해요"
+                          : "차액이 없어 수입·지출 기록은 남기지 않아요"}
+                    </p>
+                  ) : null}
+                </div>
+
+                <Button
+                  type="button"
+                  disabled={busy || saleParsed == null}
+                  className="h-11 w-full rounded-xl"
+                  onClick={() => void settle()}
+                >
+                  {willSplit ? "정산 + 자동 분배" : "정산하기"}
+                </Button>
+              </>
+            ) : null}
+          </>
+        )}
+
+        {sold.length > 0 ? (
+          <div className="border-t border-[#E5E8EB] pt-3 dark:border-[#1E2632]">
+            <p className="mb-1 text-[11.5px] font-semibold text-[#8B95A1]">정산 완료 {sold.length}건</p>
+            <ul className="divide-y divide-[#F2F4F6] dark:divide-[#1E2632]">
+              {sold.map((item) => {
+                const profit = item.netProfit ?? 0;
+                return (
+                  <li key={item.id} className="flex items-center justify-between gap-2 py-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12.5px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+                        {item.title}
+                      </span>
+                      <span className="block text-[11px] text-[#8B95A1]">
+                        {item.soldAt ? formatKoreanDateShort(item.soldAt) : ""} · 매입 {money(item.costAmount, hide)}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 text-[12.5px] font-bold tabular-nums",
+                        profit > 0
+                          ? "text-[var(--ledger-accent-text)]"
+                          : profit < 0
+                            ? "tone-text-over"
+                            : "text-[#6B7684]",
+                      )}
+                    >
+                      {profit > 0 ? "+" : profit < 0 ? "-" : ""}
+                      {money(Math.abs(profit), hide)}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={deletingId === item.id}
+                      className="shrink-0 text-[11px] font-semibold text-[#8B95A1] disabled:opacity-50"
+                      onClick={() => void removeItem(item)}
+                    >
+                      삭제
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
+      </ModalShell>
+    </AnimatedModal>
   );
 }
 
@@ -5301,19 +5687,19 @@ function CalendarTab({
           <ChevronRight className="size-4" />
         </button>
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        <Card>
-          <p className="text-[11px] text-[#8B95A1]">들어옴</p>
-          <p className="mt-1 text-[15px] font-bold text-[#0D8A63]">{money(dash.monthIncome, hide)}</p>
-        </Card>
-        <Card>
-          <p className="text-[11px] text-[#8B95A1]">나감</p>
-          <p className="mt-1 text-[15px] font-bold">{money(dash.monthExpense, hide)}</p>
-        </Card>
-        <Card>
-          <p className="text-[11px] text-[#8B95A1]">부수익</p>
-          <p className="mt-1 text-[15px] font-bold">{money(dash.monthSideIncome, hide)}</p>
-        </Card>
+      <div className="grid grid-cols-3 divide-x divide-[#E5E8EB] border-b border-[#E5E8EB] py-3 dark:divide-[#1E2632] dark:border-[#1E2632]">
+        <div className="px-3">
+          <p className="text-[11px] font-medium text-[#8B95A1]">들어옴</p>
+          <p className="mt-1 text-[15px] font-bold tabular-nums text-[var(--ledger-accent-text)]">{money(dash.monthIncome, hide)}</p>
+        </div>
+        <div className="px-3">
+          <p className="text-[11px] font-medium text-[#8B95A1]">나감</p>
+          <p className="mt-1 text-[15px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">{money(dash.monthExpense, hide)}</p>
+        </div>
+        <div className="px-3">
+          <p className="text-[11px] font-medium text-[#8B95A1]">부수익</p>
+          <p className="mt-1 text-[15px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">{money(dash.monthSideIncome, hide)}</p>
+        </div>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[#8B95A1]">
         {WEEKDAYS.map((d) => (
@@ -5345,10 +5731,10 @@ function CalendarTab({
                 className={cn(
                   "grid size-6 place-items-center rounded-full text-[12px] font-semibold",
                   selected
-                    ? "bg-[#0D8A63] text-white dark:bg-[#14B88A]"
+                    ? "bg-[var(--ledger-accent-strong)] text-white"
                     : weekdayIndex(date) === 0
                       ? "text-[#F04452]"
-                      : "text-[#111418] dark:text-[#F2F4F6]",
+                      : "text-[#191F28] dark:text-[#F2F4F6]",
                 )}
               >
                 {Number(date.slice(8))}
@@ -5359,18 +5745,18 @@ function CalendarTab({
                 </span>
               ) : null}
               {info && info.income > 0 ? (
-                <span className="text-[9px] font-medium text-[#0D8A63]">
+                <span className="text-[9px] font-medium text-[var(--ledger-accent-text)]">
                   {hide ? "•" : "+" + Math.round(info.income / 1000) + "천"}
                 </span>
               ) : null}
               {info && (info.noSpend || info.resist) ? (
                 <span className="mt-0.5 flex h-4 items-center gap-0.5 text-[10px] leading-none">
-                  {info.noSpend ? <span aria-label="무지출">🌱</span> : null}
+                  {info.noSpend ? <span aria-label="무지출" className="text-[12px] leading-none">👍🏻</span> : null}
                   {info.resist ? <span aria-label="참음">💪</span> : null}
                 </span>
               ) : null}
               <span className="mt-auto flex gap-0.5 pt-0.5">
-                {info?.payday ? <span className="size-1.5 rounded-full bg-[#0D8A63]" /> : null}
+                {info?.payday ? <span className="size-1.5 rounded-full bg-[var(--ledger-accent)]" /> : null}
                 {info?.cardDue ? <span className="size-1.5 rounded-full bg-[#3D7EA6]" /> : null}
                 {info?.bill ? <span className="size-1.5 rounded-full bg-[#C9842A]" /> : null}
                 {info?.debtRepay ? <span className="size-1.5 rounded-full bg-[#7A5EA7]" /> : null}
@@ -5380,10 +5766,10 @@ function CalendarTab({
         })}
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8B95A1]">
-        <span>🌱 무지출</span>
+        <span>👍🏻 무지출</span>
         <span>💪 참음 성공</span>
         <span className="flex items-center gap-1">
-          <span className="size-1.5 rounded-full bg-[#0D8A63]" /> 월급
+          <span className="size-1.5 rounded-full bg-[var(--ledger-accent)]" /> 월급
         </span>
         <span className="flex items-center gap-1">
           <span className="size-1.5 rounded-full bg-[#3D7EA6]" /> 카드값
@@ -5396,14 +5782,14 @@ function CalendarTab({
         </span>
       </div>
       {monthPay.adjusted ? (
-        <p className="text-[11px] font-semibold text-[#0D8A63]">
+        <p className="text-[11px] font-semibold text-[var(--ledger-accent-text)]">
           월급날 {paydayHint(dash.settings, monthPay.actualDate, true)}
         </p>
       ) : null}
       <Card>
         <p className="mb-2 text-[14px] font-bold">{formatKoreanDate(viewDate)}</p>
         {byDate.get(viewDate)?.payday ? (
-          <p className="mb-2 text-[12px] font-semibold text-[#0D8A63]">
+          <p className="mb-2 text-[12px] font-semibold text-[var(--ledger-accent-text)]">
             월급날
             {byDate.get(viewDate)?.paydayAdjusted
               ? ` (주말 보정 → 원래 ${dash.settings.payday}일)`
@@ -5446,7 +5832,7 @@ function CalendarTab({
           </p>
         ) : null}
         {byDate.get(viewDate)?.noSpend ? (
-          <p className="mb-1 text-[12px] font-semibold text-[#0D8A63]">🌱 무지출 데이</p>
+          <p className="mb-1 text-[12px] font-semibold text-[var(--ledger-accent-text)]">👍🏻 무지출 데이</p>
         ) : null}
         {dash.resistAll
           .filter((item) => item.date === viewDate)
@@ -5540,9 +5926,9 @@ function StatsTab({
         : "tone-text-ok";
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
-        <Card className="px-3 py-3">
+    <div className="space-y-0">
+      <div className="grid grid-cols-3 divide-x divide-[#E5E8EB] border-b border-[#E5E8EB] py-3 dark:divide-[#1E2632] dark:border-[#1E2632]">
+        <div className="px-3">
           <p className="text-[10.5px] font-semibold text-[#8B95A1]">참은 돈</p>
           <p className="mt-1 text-[15px] font-extrabold tracking-tight tabular-nums text-[#E91E8C]">
             {money(dash.resistTotal, hide)}
@@ -5550,81 +5936,83 @@ function StatsTab({
           <p className="mt-0.5 text-[10px] text-[#8B95A1]">
             이번 달 {money(dash.monthResist, hide)}
           </p>
-        </Card>
-        <Card className="px-3 py-3">
+        </div>
+        <div className="px-3">
           <p className="text-[10.5px] font-semibold text-[#8B95A1]">빚 줄어든 금액</p>
-          <p className="mt-1 text-[15px] font-extrabold tracking-tight tabular-nums text-[#0D8A63]">
+          <p className="mt-1 text-[15px] font-extrabold tracking-tight tabular-nums text-[var(--ledger-accent-text)]">
             {money(dash.debt.repaidAmount, hide)}
           </p>
           <p className="mt-0.5 text-[10px] text-[#8B95A1]">
             {dash.debt.initialAmount > 0 ? formatRatio(dash.debt.progress) : "빚 없음"}
           </p>
-        </Card>
-        <Card className="px-3 py-3">
+        </div>
+        <div className="px-3">
           <p className="text-[10.5px] font-semibold text-[#8B95A1]">부업 수익</p>
-          <p className="mt-1 text-[15px] font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+          <p className="mt-1 text-[15px] font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
             {money(dash.monthSideIncome, hide)}
           </p>
           <p className="mt-0.5 text-[10px] text-[#8B95A1]">이번 달</p>
-        </Card>
+        </div>
       </div>
       <NetWorthChart history={dash.netWorthHistory} hide={hide} />
-      <Card className="flex items-center justify-between px-4 py-3">
+      <Card className="flex items-center justify-between py-3">
         <p className="text-[12.5px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
           고정 구독료 합계
         </p>
-        <p className="text-[15px] font-extrabold tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+        <p className="text-[15px] font-extrabold tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
           {money(dash.subscriptionMonthly, hide)}
           <span className="ml-1 text-[11px] font-medium text-[#8B95A1]">/월</span>
         </p>
       </Card>
-      <Button
-        type="button"
-        variant="outline"
-        className="h-11 w-full rounded-xl"
-        onClick={() => setReceiptOpen(true)}
-      >
-        <Receipt className="size-4" />
-        월말 결산 영수증
-      </Button>
+      <div className="py-3">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 w-full rounded-xl"
+          onClick={() => setReceiptOpen(true)}
+        >
+          <Receipt className="size-4" />
+          월말 결산 영수증
+        </Button>
+      </div>
       <CategoryDonut slices={monthSlices} hide={hide} />
       <MonthFlow dash={dash} hide={hide} onOpenCalendar={onOpenCalendar} />
-      <div className="grid grid-cols-2 gap-2">
-        <Card>
-          <p className="text-[12px] text-[#8B95A1]">이번 주</p>
-          <p className="mt-1 text-[18px] font-bold">{money(dash.weekExpense, hide)}</p>
+      <div className="grid grid-cols-2 divide-x divide-[#E5E8EB] border-b border-[#E5E8EB] py-3 dark:divide-[#1E2632] dark:border-[#1E2632]">
+        <div className="pr-3">
+          <p className="text-[12px] font-medium text-[#8B95A1]">이번 주</p>
+          <p className="mt-1 text-[18px] font-extrabold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">{money(dash.weekExpense, hide)}</p>
           {dash.budgetActive ? (
             <p className="mt-1 text-[11px] leading-4 text-[#8B95A1]">
               이 속도면 이번 주 약 {money(dash.weekProjectedExpense, hide)} 예상
             </p>
           ) : null}
-        </Card>
-        <Card>
-          <p className="text-[12px] text-[#8B95A1]">이번 달</p>
-          <p className="mt-1 text-[18px] font-bold">{money(dash.monthExpense, hide)}</p>
-        </Card>
+        </div>
+        <div className="pl-3">
+          <p className="text-[12px] font-medium text-[#8B95A1]">이번 달</p>
+          <p className="mt-1 text-[18px] font-extrabold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">{money(dash.monthExpense, hide)}</p>
+        </div>
       </div>
-      <div className={cn("grid gap-2", dash.monthIncome > 0 ? "grid-cols-3" : "grid-cols-1")}>
+      <div className={cn("grid divide-x divide-[#E5E8EB] border-b border-[#E5E8EB] py-3 dark:divide-[#1E2632] dark:border-[#1E2632]", dash.monthIncome > 0 ? "grid-cols-3" : "grid-cols-1")}>
         {dash.monthIncome > 0 ? (
           <>
-            <Card>
-              <p className="text-[11px] text-[#8B95A1]">총 수입</p>
+            <div className="px-3">
+              <p className="text-[11px] font-medium text-[#8B95A1]">총 수입</p>
               <p className="mt-1 text-[15px] font-bold tabular-nums tone-text-ok">
                 +{money(dash.monthIncome, hide)}
               </p>
-            </Card>
-            <Card>
-              <p className="text-[11px] text-[#8B95A1]">부업·기타 수입</p>
-              <p className="mt-1 text-[15px] font-bold tabular-nums">
+            </div>
+            <div className="px-3">
+              <p className="text-[11px] font-medium text-[#8B95A1]">부업·기타 수입</p>
+              <p className="mt-1 text-[15px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                 {money(dash.monthOtherIncome, hide)}
               </p>
-            </Card>
+            </div>
           </>
         ) : null}
-        <Card>
-          <p className="text-[11px] text-[#8B95A1]">카드 결제</p>
-          <p className="mt-1 text-[15px] font-bold tabular-nums">{money(dash.cardDueTotal, hide)}</p>
-        </Card>
+        <div className="px-3">
+          <p className="text-[11px] font-medium text-[#8B95A1]">카드 결제</p>
+          <p className="mt-1 text-[15px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">{money(dash.cardDueTotal, hide)}</p>
+        </div>
       </div>
       <Card>
         <p className="text-[12px] text-[#8B95A1]">지난주 대비</p>
@@ -5689,7 +6077,7 @@ function StatsTab({
                     {money(c.spent, hide)} · {Math.round((c.spent / total) * 100)}%
                   </span>
                 </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-[#DDE2E7] dark:bg-[#27303D]">
+                <div className="h-2.5 overflow-hidden rounded-full bg-[#E5E8EB] dark:bg-[#27303D]">
                   <div
                     className="h-full rounded-full"
                     style={{
@@ -5719,7 +6107,7 @@ function StatsTab({
         <Input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="선택" />
         <Button
           type="button"
-          className="mt-3 h-10 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="mt-3 h-10 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() =>
             onAction({
               action: "save_savings_log",
@@ -5782,14 +6170,14 @@ function NetWorthChart({
     <Card>
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[14px] font-bold">
-          <TrendingUp className="size-4 text-[#0D8A63]" />
+          <TrendingUp className="size-4 text-[var(--ledger-accent-text)]" />
           순자산 꺾은선
         </p>
         <span className="text-[10.5px] font-medium text-[#8B95A1]">
           (저금통+저축) − (빚+카드값)
         </span>
       </div>
-      <p className="mt-2 text-[24px] leading-none font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+      <p className="mt-2 text-[24px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
         {money(latest?.netWorth ?? 0, hide)}
       </p>
       <svg
@@ -5800,8 +6188,8 @@ function NetWorthChart({
       >
         <defs>
           <linearGradient id="nw-fill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#0D8A63" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#0D8A63" stopOpacity="0" />
+            <stop offset="0%" stopColor="#22C55E" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#22C55E" stopOpacity="0" />
           </linearGradient>
         </defs>
         <line
@@ -5809,7 +6197,7 @@ function NetWorthChart({
           x2={width - padX}
           y1={zeroY}
           y2={zeroY}
-          stroke="#DDE2E7"
+          stroke="#E5E8EB"
           strokeWidth="1"
           strokeDasharray="3 4"
           className="dark:stroke-[#27303D]"
@@ -5823,7 +6211,7 @@ function NetWorthChart({
             <polyline
               points={points}
               fill="none"
-              stroke="#0D8A63"
+              stroke="#22C55E"
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -5836,7 +6224,7 @@ function NetWorthChart({
               cx={x(i)}
               cy={y(point.netWorth)}
               r="3.8"
-              fill="#0D8A63"
+              fill="#22C55E"
               stroke="#ffffff"
               strokeWidth="2"
               className="dark:stroke-[#161B24]"
@@ -5853,7 +6241,7 @@ function NetWorthChart({
         ))}
       </svg>
       {latest ? (
-        <div className="mt-1 grid grid-cols-4 gap-1.5 text-center">
+        <div className="mt-2 grid grid-cols-4 divide-x divide-[#F2F4F6] border-t border-[#F2F4F6] pt-2 text-center dark:divide-[#1E2632] dark:border-[#1E2632]">
           {(
             [
               { label: "저금통", value: latest.jars },
@@ -5862,9 +6250,9 @@ function NetWorthChart({
               { label: "카드값", value: latest.card },
             ] as const
           ).map((item) => (
-            <div key={item.label} className="rounded-lg bg-[#F7F9FA] px-1 py-1.5 dark:bg-[#1B222D]">
+            <div key={item.label} className="px-1">
               <p className="text-[9.5px] font-medium text-[#8B95A1]">{item.label}</p>
-              <p className="mt-0.5 text-[10.5px] font-bold tabular-nums text-[#111418] dark:text-[#E8EDF2]">
+              <p className="mt-0.5 text-[10.5px] font-bold tabular-nums text-[#191F28] dark:text-[#E8EDF2]">
                 {money(item.value, hide)}
               </p>
             </div>
@@ -5913,20 +6301,20 @@ function ReceiptModal({
         <div className="rounded-[14px] border border-dashed border-[#CFD6DE] bg-white px-4 py-4 dark:border-[#3A4350] dark:bg-[#161B24]">
           <div className="flex items-center justify-between">
             <p className="text-[13px] font-extrabold tracking-tight">COTD 영수증</p>
-            <Receipt className="size-4 text-[#0D8A63]" />
+            <Receipt className="size-4 text-[var(--ledger-accent-text)]" />
           </div>
           <p className="mt-1 text-[11px] text-[#8B95A1]">{dash.monthLabel}</p>
-          <ul className="mt-3 space-y-2 border-t border-dashed border-[#DDE2E7] pt-3 dark:border-[#27303D]">
+          <ul className="mt-3 space-y-2 border-t border-dashed border-[#E5E8EB] pt-3 dark:border-[#27303D]">
             {rows.map((row) => (
               <li key={row.label} className="flex items-center justify-between gap-2 text-[12.5px]">
-                <span className="text-[#7C8794]">{row.label}</span>
-                <span className={cn("font-bold tabular-nums text-[#111418] dark:text-[#E8EDF2]", row.tone)}>
+                <span className="text-[#6B7684]">{row.label}</span>
+                <span className={cn("font-bold tabular-nums text-[#191F28] dark:text-[#E8EDF2]", row.tone)}>
                   {row.value}
                 </span>
               </li>
             ))}
           </ul>
-          <div className="mt-3 border-t border-dashed border-[#DDE2E7] pt-2.5 text-center text-[10.5px] font-semibold text-[#8B95A1] dark:border-[#27303D]">
+          <div className="mt-3 border-t border-dashed border-[#E5E8EB] pt-2.5 text-center text-[10.5px] font-semibold text-[#8B95A1] dark:border-[#27303D]">
             원필이와 함께한 한 달, 수고했어!
           </div>
         </div>
@@ -6030,7 +6418,7 @@ function SettingsTab({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-0">
       <Card>
         <p className="mb-2 text-[14px] font-bold">예산·월급 배분 시작 월</p>
         <div className="flex items-center gap-2">
@@ -6099,7 +6487,7 @@ function SettingsTab({
             type="button"
             size="sm"
             disabled={!splitValid}
-            className="shrink-0 rounded-lg bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+            className="shrink-0 rounded-lg bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
             onClick={() =>
               onSave({
                 sideSplitDebt: Number(splitDebt),
@@ -6138,7 +6526,7 @@ function SettingsTab({
         <div className="mt-2.5 space-y-1.5">
           {DEFAULT_MILESTONES.map((item) => (
             <div key={item.amount} className="flex items-center gap-2">
-              <span className="w-[52px] shrink-0 text-[11.5px] font-semibold tabular-nums text-[#7C8794]">
+              <span className="w-[52px] shrink-0 text-[11.5px] font-semibold tabular-nums text-[#6B7684]">
                 {formatManWon(item.amount)}
               </span>
               <Input
@@ -6170,7 +6558,7 @@ function SettingsTab({
           <p className="text-[14px] font-bold">카드 관리</p>
           <button
             type="button"
-            className="shrink-0 text-[12px] font-semibold text-[#0D8A63]"
+            className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]"
             onClick={onAddCard}
           >
             + 카드 추가
@@ -6183,7 +6571,7 @@ function SettingsTab({
             onClick={onAddCard}
           >
             아직 카드가 없어요. 첫 카드를 추가해 보세요.
-            <span className="ml-1 font-semibold text-[#0D8A63]">추가 →</span>
+            <span className="ml-1 font-semibold text-[var(--ledger-accent-text)]">추가 →</span>
           </button>
         ) : (
           <div className="space-y-2">
@@ -6197,7 +6585,7 @@ function SettingsTab({
                   className="flex w-full items-start justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-left dark:bg-[#1B222D]"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 text-[13px] font-bold text-[#111418] dark:text-[#F2F4F6]">
+                    <span className="flex items-center gap-1.5 text-[13px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
                       <span
                         className="size-2.5 shrink-0 rounded-full"
                         style={{ background: card.color }}
@@ -6219,7 +6607,7 @@ function SettingsTab({
                     </span>
                     <BenefitTags benefit={card.benefit} className="mt-1.5" />
                   </span>
-                  <span className="shrink-0 text-[12px] font-semibold text-[#0D8A63]">편집</span>
+                  <span className="shrink-0 text-[12px] font-semibold text-[var(--ledger-accent-text)]">편집</span>
                 </button>
               );
             })}
@@ -6293,7 +6681,7 @@ function SettingsTab({
               className={cn(
                 "rounded-xl py-2 text-[12px] font-semibold",
                 dash.settings.weekStartDay === idx
-                  ? "bg-[#0D8A63] text-white"
+                  ? "bg-[var(--ledger-accent-strong)] text-white"
                   : "bg-white text-[#4E5968] dark:bg-[#1B222D]",
               )}
             >
@@ -6323,7 +6711,7 @@ function SettingsTab({
           ) : null}
         </div>
       </Card>
-      <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={onLogout}>
+      <Button type="button" variant="outline" className="my-4 h-11 w-full rounded-xl" onClick={onLogout}>
         로그아웃
       </Button>
     </div>
@@ -6383,7 +6771,7 @@ function CardSheet({
           <>
             <div className="rounded-3xl bg-[#F7F9FA] px-4 py-4 dark:bg-[#1B222D]">
               <p className="text-[12px] font-medium text-[#8B95A1]">이번 달 사용</p>
-              <p className="mt-1 text-[28px] leading-none font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#F2F4F6]">
+              <p className="mt-1 text-[28px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                 {money(spend.spent, hide)}
               </p>
               {spend.expectedIncluded > 0 ? (
@@ -6430,7 +6818,7 @@ function CardSheet({
             />
             <Button
               type="button"
-              className="h-11 w-full rounded-2xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+              className="h-11 w-full rounded-2xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
               onClick={() => onAddTx(spend.cardId)}
             >
               이 카드로 기록
@@ -6456,7 +6844,7 @@ function CardSheet({
               rows={3}
               maxLength={CARD_BENEFIT_MAX_LENGTH}
               placeholder="예: 멤버십 50% (네이버플러스·쿠팡와우) / 간편결제 10% (카카오·네이버)"
-              className="min-h-[84px] w-full resize-none rounded-2xl border border-transparent bg-[#F7F9FA] px-3.5 py-2.5 text-[14px] leading-5 font-medium tracking-tight text-[#111418] transition-[border-color,background-color] outline-none placeholder:font-normal placeholder:text-[#B0B8C1] focus-visible:border-[#0D8A63] focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-[#0D8A63]/15 dark:bg-[#1B222D] dark:text-[#F2F4F6] dark:placeholder:text-[#6B7684] dark:focus-visible:border-[#14B88A] dark:focus-visible:ring-[#14B88A]/20"
+              className="min-h-[84px] w-full resize-none rounded-2xl border border-transparent bg-[#F7F9FA] px-3.5 py-2.5 text-[14px] leading-5 font-medium tracking-tight text-[#191F28] transition-[border-color,background-color] outline-none placeholder:font-normal placeholder:text-[#B0B8C1] focus-visible:border-[var(--ledger-accent)] focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-[#22C55E]/20 dark:bg-[#1B222D] dark:text-[#F2F4F6] dark:placeholder:text-[#6B7684]"
             />
             <p className="mt-1 text-right text-[10.5px] text-[#8B95A1] tabular-nums">
               {benefit.length}/{CARD_BENEFIT_MAX_LENGTH}
@@ -6485,7 +6873,7 @@ function CardSheet({
         </div>
         <Button
           type="button"
-          className="h-11 w-full rounded-2xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-2xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => {
             onAction(
               card
@@ -6584,7 +6972,7 @@ function GoalSheet({
         </Field>
         <Button
           type="button"
-          className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => {
             onAction(
               goal
@@ -6731,7 +7119,7 @@ function MoneySheet({
         </Field>
         <Button
           type="button"
-          className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => {
             onSave({
               salaryAmount: parseManWonInput(salary) ?? 0,
@@ -6804,7 +7192,7 @@ function CategorySheet({
                 className={cn(
                   "rounded-xl py-2 text-[12px] font-semibold",
                   bucket === opt.id
-                    ? "bg-[#0D8A63] text-white"
+                    ? "bg-[var(--ledger-accent-strong)] text-white"
                     : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D]",
                 )}
               >
@@ -6815,7 +7203,7 @@ function CategorySheet({
         </div>
         <Button
           type="button"
-          className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => {
             onAction(
               category
@@ -7008,6 +7396,7 @@ function TxModal({
   const [memo, setMemo] = useState("");
   const [reward, setReward] = useState(false);
   const [excluded, setExcluded] = useState(false);
+  const [resellBuy, setResellBuy] = useState(false);
   const [cardId, setCardId] = useState("");
   const [installmentMonths, setInstallmentMonths] = useState(1);
   const [txDate, setTxDate] = useState(date);
@@ -7028,6 +7417,7 @@ function TxModal({
       setCardId(editing.cardId ?? "");
       setInstallmentMonths(editing.installmentMonths);
       setTxDate(editing.date);
+      setResellBuy(false);
       setMoreOpen(true);
       return;
     }
@@ -7042,6 +7432,7 @@ function TxModal({
     setMemo("");
     setReward(false);
     setExcluded(false);
+    setResellBuy(false);
     setInstallmentMonths(1);
     setTxDate(date);
     const first = dash.categories.find((c) =>
@@ -7070,6 +7461,7 @@ function TxModal({
     if (next === "income") {
       setInstallmentMonths(1);
       setReward(false);
+      setResellBuy(false);
     }
   }
 
@@ -7090,7 +7482,7 @@ function TxModal({
               className={cn(
                 "rounded-xl py-2 text-[13px] font-semibold transition-colors",
                 type === item.id
-                  ? "bg-white text-[#111418] shadow-sm dark:bg-[#1B222D] dark:text-[#F2F4F6]"
+                  ? "bg-white text-[#191F28] shadow-sm dark:bg-[#1B222D] dark:text-[#F2F4F6]"
                   : item.id === "income"
                     ? "tone-text-ok"
                     : "text-[#8B95A1]",
@@ -7109,6 +7501,19 @@ function TxModal({
         ) : null}
         <WonInput value={amount} onChange={setAmount} placeholder="금액" />
         <QuickAmountButtons amount={amount} onAdd={setAmount} />
+        {type === "expense" && !editing ? (
+          <div className="border-y border-[#E5E8EB] py-2.5 dark:border-[#1E2632]">
+            <ToggleSwitch
+              label="리셀 매입"
+              checked={resellBuy}
+              onChange={setResellBuy}
+            />
+            <p className="mt-1 text-[11px] leading-4 text-[#8B95A1]">
+              생활비·예산에서는 빼고 카드 사용·실적에는 넣어요. 판매하면 순수익만 정산해요.
+            </p>
+          </div>
+        ) : null}
+        {!(type === "expense" && resellBuy && !editing) ? (
         <div className="flex flex-wrap gap-1.5">
           {cats.map((c) => (
             <button
@@ -7118,7 +7523,7 @@ function TxModal({
               className={cn(
                 "flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
                 categoryId === c.id
-                  ? "bg-[#111418] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
+                  ? "bg-[#191F28] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
                   : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
               )}
             >
@@ -7127,10 +7532,17 @@ function TxModal({
             </button>
           ))}
         </div>
+        ) : null}
         <Input
           value={memo}
           onChange={(e) => setMemo(e.target.value)}
-          placeholder={type === "income" ? "어디서 들어왔는지" : "사용처"}
+          placeholder={
+            type === "income"
+              ? "어디서 들어왔는지"
+              : resellBuy && !editing
+                ? "품목명 (예: 한정판 스니커즈)"
+                : "사용처"
+          }
         />
         {moreOpen ? (
           <>
@@ -7142,7 +7554,7 @@ function TxModal({
                   className={cn(
                     "rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
                     cardId === ""
-                      ? "bg-[#111418] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
+                      ? "bg-[#191F28] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
                       : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
                   )}
                 >
@@ -7166,7 +7578,7 @@ function TxModal({
                 ))}
               </div>
             ) : null}
-            {type === "expense" ? (
+            {type === "expense" && !resellBuy ? (
               <>
                 <div>
                   <p className="mb-1.5 text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
@@ -7181,7 +7593,7 @@ function TxModal({
                         className={cn(
                           "rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
                           installmentMonths === opt.months
-                            ? "bg-[#111418] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
+                            ? "bg-[#191F28] text-white dark:bg-[#F2F4F6] dark:text-[#111418]"
                             : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1B222D] dark:text-[#C5CDD6]",
                         )}
                       >
@@ -7206,20 +7618,26 @@ function TxModal({
                 </label>
               </>
             ) : null}
-            <label className="flex items-start gap-2 px-1 text-[13px]">
-              <input
-                type="checkbox"
-                className="mt-0.5"
-                checked={excluded}
-                onChange={(e) => setExcluded(e.target.checked)}
-              />
-              <span>
-                통계/예산에서 제외 (정산·환급 등)
-                <span className="block text-[11px] leading-4 text-[#8B95A1]">
-                  목록에는 남지만 합계·예산·카드 소비 계산에서 빠져요.
+            {type === "expense" && resellBuy && !editing ? (
+              <p className="px-1 text-[11.5px] text-[#8B95A1]">
+                리셀 매입은 생활비·예산에서 자동 제외되고, 판매 정산 때 순수익만 부업 수입으로 잡혀요.
+              </p>
+            ) : (
+              <label className="flex items-start gap-2 px-1 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={excluded}
+                  onChange={(e) => setExcluded(e.target.checked)}
+                />
+                <span>
+                  통계/예산에서 제외 (정산·환급 등)
+                  <span className="block text-[11px] leading-4 text-[#8B95A1]">
+                    목록에는 남지만 합계·예산·카드 소비 계산에서 빠져요.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            )}
           </>
         ) : (
           <button
@@ -7233,22 +7651,34 @@ function TxModal({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-2xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-2xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => {
             if (type === "expense") {
               window.localStorage.setItem(LAST_CARD_KEY, cardId);
             }
-            void onSubmit({
-              date: txDate,
-              type,
-              amount: parsedAmount,
-              categoryId,
-              cardId: type === "expense" ? cardId : "",
-              memo,
-              isReward: type === "expense" && reward,
-              excludedFromBudget: excluded,
-              installmentMonths: type === "expense" ? installmentMonths : 1,
-            });
+            const isResell = type === "expense" && resellBuy && !editing;
+            void onSubmit(
+              isResell
+                ? {
+                    action: "add_resell_buy",
+                    date: txDate,
+                    title: memo.trim() || "리셀 매입",
+                    costAmount: parsedAmount,
+                    categoryId,
+                    cardId,
+                  }
+                : {
+                    date: txDate,
+                    type,
+                    amount: parsedAmount,
+                    categoryId,
+                    cardId: type === "expense" ? cardId : "",
+                    memo,
+                    isReward: type === "expense" && reward,
+                    excludedFromBudget: excluded,
+                    installmentMonths: type === "expense" ? installmentMonths : 1,
+                  },
+            );
           }}
         >
           저장
@@ -7349,7 +7779,7 @@ function BuyModal({
           </Button>
           <Button
             type="button"
-            className="h-11 rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+            className="h-11 rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
             onClick={onBought}
           >
             그래도 산다
@@ -7411,11 +7841,11 @@ function ResistModal({
                 className={cn(
                   "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors",
                   target === opt.id
-                    ? "border-[#0D8A63] bg-[#F1F8F5] dark:border-[#14B88A] dark:bg-[#123227]/60"
-                    : "border-[#DDE2E7] bg-white dark:border-[#27303D] dark:bg-[#1B222D]",
+                    ? "border-[var(--ledger-accent)] bg-[var(--ledger-accent-soft)]"
+                    : "border-[#E5E8EB] bg-white dark:border-[#27303D] dark:bg-[#1B222D]",
                 )}
               >
-                <span className="block text-[13px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+                <span className="block text-[13px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
                   {opt.label}
                 </span>
                 {opt.hint ? (
@@ -7430,7 +7860,7 @@ function ResistModal({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+          className="h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
           onClick={() => void onSubmit(parseWonInput(amount) ?? 0, memo, target)}
         >
           기록
@@ -7455,7 +7885,7 @@ function PinkCelebrationModal({
       {pink ? (
         <div className="flex min-h-0 flex-col">
           <div className="flex shrink-0 items-center justify-between px-5 pt-5 pb-2">
-            <p className="text-[15px] font-bold text-[#111418] dark:text-[#E8EDF2]">
+            <p className="text-[15px] font-bold text-[#191F28] dark:text-[#E8EDF2]">
               원필이의 한마디
             </p>
             <button
@@ -7489,7 +7919,7 @@ function PinkCelebrationModal({
                     <Sparkles className="size-3" />
                     원필이 한마디
                   </p>
-                  <p className="mt-1 text-[18px] leading-tight font-extrabold tracking-tight text-[#111418] dark:text-[#FCE7F0]">
+                  <p className="mt-1 text-[18px] leading-tight font-extrabold tracking-tight text-[#191F28] dark:text-[#FCE7F0]">
                     {pink.title}
                   </p>
                 </div>
@@ -7498,14 +7928,14 @@ function PinkCelebrationModal({
                 {pink.message}
               </p>
               {pink.detail ? (
-                <p className="mt-1.5 text-[12px] font-medium text-[#7C8794] dark:text-[#C9B2C0]">
+                <p className="mt-1.5 text-[12px] font-medium text-[#6B7684] dark:text-[#C9B2C0]">
                   {pink.detail}
                 </p>
               ) : null}
             </div>
             <Button
               type="button"
-              className="mt-3 h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+              className="mt-3 h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
               onClick={onClose}
             >
               확인
@@ -7567,7 +7997,7 @@ function RecapModal({
       <div className="flex min-h-0 flex-col">
         <div className="flex shrink-0 items-center justify-between gap-2 px-5 pt-5 pb-2">
           <div className="min-w-0">
-            <p className="text-[17px] font-bold text-[#111418] dark:text-[#F2F4F6]">
+            <p className="text-[17px] font-bold text-[#191F28] dark:text-[#F2F4F6]">
               오늘의 소비
             </p>
             <p className="mt-0.5 text-[11.5px] font-medium text-[#8B95A1]">
@@ -7635,7 +8065,7 @@ function RecapModal({
                     무지출 데이 달성!
                   </span>
                 ) : null}
-                <p className="mt-1.5 text-[20px] leading-tight font-extrabold tracking-tight text-[#111418] dark:text-[#FCE7F0]">
+                <p className="mt-1.5 text-[20px] leading-tight font-extrabold tracking-tight text-[#191F28] dark:text-[#FCE7F0]">
                   {cheer.message}
                 </p>
               </div>
@@ -7658,7 +8088,7 @@ function RecapModal({
                 <span className="text-[12.5px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
                   오늘 총 지출
                 </span>
-                <span className="text-[22px] leading-none font-extrabold tracking-tight tabular-nums text-[#111418] dark:text-[#F2F4F6]">
+                <span className="text-[22px] leading-none font-extrabold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                   {money(dash.todayExpense, hide)}
                 </span>
               </div>
@@ -7669,7 +8099,7 @@ function RecapModal({
               ) : null}
 
             {summary.categories.length > 0 ? (
-              <ul className="mt-3 space-y-1.5 border-t border-dashed border-[#DDE2E7] pt-2.5 dark:border-[#27303D]">
+              <ul className="mt-3 space-y-1.5 border-t border-dashed border-[#E5E8EB] pt-2.5 dark:border-[#27303D]">
                 {summary.categories.map((cat) => (
                   <li
                     key={cat.categoryId}
@@ -7682,7 +8112,7 @@ function RecapModal({
                       />
                       <span className="truncate">{cat.name}</span>
                     </span>
-                    <span className="shrink-0 font-bold tabular-nums text-[#111418] dark:text-[#F2F4F6]">
+                    <span className="shrink-0 font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                       {money(cat.amount, hide)}
                     </span>
                   </li>
@@ -7691,7 +8121,7 @@ function RecapModal({
             ) : null}
 
             {summary.topExpense ? (
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-[#DDE2E7] pt-2.5 dark:border-[#27303D]">
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-[#E5E8EB] pt-2.5 dark:border-[#27303D]">
                 <span className="flex min-w-0 items-baseline gap-1 text-[12.5px] font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
                   <span className="shrink-0">가장 큰 지출</span>
                   <span className="min-w-0 truncate font-medium text-[#8B95A1]">
@@ -7699,14 +8129,14 @@ function RecapModal({
                     {summary.topExpense.memo ? ` · ${summary.topExpense.memo}` : ""}
                   </span>
                 </span>
-                <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#111418] dark:text-[#F2F4F6]">
+                <span className="shrink-0 text-[13px] font-bold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                   {money(summary.topExpense.amount, hide)}
                 </span>
               </div>
             ) : null}
 
             {dash.budgetActive ? (
-              <p className="mt-3 border-t border-dashed border-[#DDE2E7] pt-2.5 text-[12.5px] font-semibold text-[#4E5968] dark:border-[#27303D] dark:text-[#C5CDD6]">
+              <p className="mt-3 border-t border-dashed border-[#E5E8EB] pt-2.5 text-[12.5px] font-semibold text-[#4E5968] dark:border-[#27303D] dark:text-[#C5CDD6]">
                 이번 주 남은 생활비{" "}
                 <span
                   className={cn(
@@ -7741,7 +8171,7 @@ function RecapModal({
             <Button
               type="button"
               disabled={pending}
-              className="mt-3 h-11 w-full rounded-xl bg-[#0D8A63] text-white hover:bg-[#0A7050]"
+              className="mt-3 h-11 w-full rounded-xl bg-[var(--ledger-primary)] text-[var(--ledger-primary-fg)] hover:bg-[var(--ledger-primary-press)]"
               onClick={() => void markClosed()}
             >
               마감 완료
