@@ -1158,7 +1158,52 @@ function mapResell(row: ResellRow): ResellItem {
   };
 }
 
+// 012에 additive로 추가된 resell_items는 이전에 012가 이미 적용된 DB(미리보기 등)에서도
+// 누락되지 않도록 프로세스당 1회 create if not exists 로 보장한다 (시드·데이터 변경 없음).
+let resellSchemaReady: Promise<void> | undefined;
+async function ensureResellSchema(): Promise<void> {
+  resellSchemaReady ??= (async () => {
+    await sql(
+      `create table if not exists resell_items (
+         id uuid primary key,
+         user_id uuid not null references accounts(id) on delete cascade,
+         title text not null,
+         cost_amount integer not null,
+         card_id uuid references cards(id) on delete set null,
+         cost_tx_id uuid references transactions(id) on delete set null,
+         bought_at text not null,
+         sale_amount integer,
+         sold_at text,
+         status text not null default 'pending',
+         net_profit integer,
+         sale_tx_id uuid references transactions(id) on delete set null,
+         created_at timestamptz not null default now(),
+         constraint resell_items_title_chk check (char_length(title) between 1 and 40),
+         constraint resell_items_cost_chk check (cost_amount > 0 and cost_amount <= 1000000000),
+         constraint resell_items_sale_chk check (sale_amount is null or (sale_amount >= 0 and sale_amount <= 1000000000)),
+         constraint resell_items_bought_chk check (bought_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+         constraint resell_items_sold_chk check (sold_at is null or sold_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+         constraint resell_items_status_chk check (status in ('pending', 'sold')),
+         constraint resell_items_net_chk check (net_profit is null or (net_profit >= -1000000000 and net_profit <= 1000000000))
+       )`,
+    );
+    await sql(
+      `create index if not exists resell_items_user_status_idx
+         on resell_items (user_id, status, bought_at desc, created_at desc)`,
+    );
+    await sql(
+      `create unique index if not exists resell_items_cost_tx_idx
+         on resell_items (cost_tx_id) where cost_tx_id is not null`,
+    );
+  })().catch((error: unknown) => {
+    resellSchemaReady = undefined;
+    throw error;
+  });
+  await resellSchemaReady;
+}
+
 async function loadResellItems(userId: string): Promise<ResellItem[]> {
+  await ensureResellSchema();
   const rows = await sql<ResellRow>(
     `select r.id::text, r.title, r.cost_amount, r.card_id::text, c.name as card_name,
             r.cost_tx_id::text, r.bought_at, r.sale_amount, r.sold_at, r.status,
@@ -2083,6 +2128,7 @@ export async function updateTransaction(
     [userId, id],
   );
   if (!existing[0]) throw new Error("내역을 찾을 수 없습니다.");
+  await ensureResellSchema();
   const resellLinked = await sql<{ id: string }>(
     `select id::text from resell_items
       where user_id = $1::uuid and (cost_tx_id = $2::uuid or sale_tx_id = $2::uuid)
@@ -2260,6 +2306,7 @@ export async function bulkUpdateTransactions(
 
 export async function deleteTransaction(sub: string, id: string): Promise<void> {
   const userId = userIdFromSub(sub);
+  await ensureResellSchema();
   const resellLinked = await sql<{ id: string }>(
     `select id::text from resell_items
       where user_id = $1::uuid and (cost_tx_id = $2::uuid or sale_tx_id = $2::uuid)
@@ -3376,6 +3423,7 @@ export async function addResellBuy(
     expenseCats.find((c) => c.name === "쇼핑") ??
     expenseCats[0];
   if (!category) throw new Error("항목을 선택해 주세요.");
+  await ensureResellSchema();
 
   const txId = randomUUID();
   const itemId = randomUUID();
@@ -3421,6 +3469,7 @@ export async function settleResellSale(
   const soldAt = parseLocalDate(input.soldAt ?? input.date);
   const saleAmount = clampAmount(input.saleAmount, true);
   const autoSplit = asBool(input.autoSplit);
+  await ensureResellSchema();
 
   await withTransaction(async (tx) => {
     const rows = await tx<ResellRow>(
@@ -3544,6 +3593,7 @@ export async function settleResellSale(
 export async function deleteResellItem(sub: string, id: string): Promise<void> {
   const userId = userIdFromSub(sub);
   if (!id || !UUID_RE.test(id)) throw new Error("리셀 항목을 찾을 수 없습니다.");
+  await ensureResellSchema();
   await withTransaction(async (tx) => {
     const rows = await tx<ResellRow>(
       `select id::text, title, cost_amount, card_id::text, null::text as card_name,
