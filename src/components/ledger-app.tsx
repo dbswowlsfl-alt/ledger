@@ -5524,10 +5524,7 @@ function CheerPhotoStrip({
           ) : null}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold tracking-tight text-[#191F28] dark:text-[#F2F4F6]">
-            원필이가 오늘도 응원해!
-          </p>
-          <p className="mt-1 text-[12px] leading-4 font-normal text-[#6B7684]">{statusLine}</p>
+          <p className="text-[12px] leading-4 font-normal text-[#6B7684]">{statusLine}</p>
           <div className="mt-1 flex items-start gap-1">
             <p className="min-w-0 flex-1 text-[11.5px] leading-4 font-medium text-[#E91E8C] dark:text-[#FF8BC4]">
               {zeroDay ? "✨ " : ""}
