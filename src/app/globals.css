@@ -155,6 +155,20 @@
   textarea {
     font-variant-numeric: tabular-nums;
   }
+  /* iOS Safari 의 date 입력은 고유 최소 폭이 있어 모달을 가로로 밀어낸다. */
+  input[type="date"],
+  input[type="month"] {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="month"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
   ::selection {
     background: color-mix(in srgb, var(--ledger-green) 18%, white);
     color: var(--ledger-ink);

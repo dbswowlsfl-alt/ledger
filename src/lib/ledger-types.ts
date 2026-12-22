@@ -71,6 +71,18 @@ export type CardAccount = {
   active: boolean;
 };
 
+export type CardPayback = {
+  id: string;
+  cardId: string;
+  cardName: string;
+  amount: number;
+  /** 정산 월 (YYYY-MM) — 이 달의 결제일 납부액에서 차감된다. */
+  monthKey: string;
+  date: string;
+  memo: string;
+  createdAt: string;
+};
+
 export type CardSpend = {
   cardId: string;
   name: string;
@@ -98,8 +110,10 @@ export type CardSpend = {
   computedDue: number;
   prepaidThisMonth: number;
   prepaidDeduction: number;
+  /** 정산 월에 기록된 모두의카드 페이백 합계 (결제일 납부액에서 차감) */
+  paybackDeduction: number;
   expectedIncluded: number;
-  /** 총 쓴 금액 − 선결제한 금액 (includeExpectedBill 토글 반영) */
+  /** 실제 사용 − 선결제 − 모두의카드 페이백 차감 (결제일 납부액) */
   nextMonthExpected: number;
 };
 
@@ -399,6 +413,7 @@ export type Dashboard = {
   fixedCosts: FixedCost[];
   cards: CardAccount[];
   cardSpend: CardSpend[];
+  cardPaybacks: CardPayback[];
   cardMonthTotal: number;
   unassignedCardSpend: number;
   resists: ResistLog[];

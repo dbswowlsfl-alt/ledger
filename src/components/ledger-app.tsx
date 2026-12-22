@@ -32,7 +32,6 @@ import {
   SunMedium,
   Trash2,
   TrendingUp,
-  Trophy,
   X,
 } from "lucide-react";
 import { AnimatedModal } from "@/components/animated-modal";
@@ -80,11 +79,13 @@ import {
 import {
   CATEGORY_BADGE,
   FOOD_BUCKET_LABEL,
+  RESELL_LOSS_CATEGORY_NAME,
   SALARY_CATEGORY_NAME,
   SIDE_INCOME_CATEGORY_NAME,
   SPEND_LEVEL_LABEL,
   type BudgetPlan,
   type CardSpend,
+  type Category,
   type CategorySpend,
   type Dashboard,
   type DebtSummary,
@@ -239,7 +240,24 @@ function paydayHint(
   if (!adjusted) return nominal;
   const dayNum = Number(actualDate.slice(8));
   const weekday = WEEKDAYS[weekdayIndex(actualDate)] ?? "";
-  return `${nominal} (주말 보정 → ${dayNum}일 ${weekday})`;
+  return `${nominal} (주말·공휴일 보정 → ${dayNum}일 ${weekday})`;
+}
+
+/** 카드 결제일과 오늘 날짜로 다음 결제일이 속한 달(YYYY-MM)을 구한다. */
+function nextBillingMonthKey(today: string, billingDay: number): string {
+  if (billingDay <= 0) return today.slice(0, 7);
+  const [y, m] = today.split("-").map(Number);
+  const thisMonth = `${y}-${String(m).padStart(2, "0")}-${String(billingDay).padStart(2, "0")}`;
+  if (thisMonth >= today) return thisMonth.slice(0, 7);
+  const nextMonth = m === 12 ? 1 : m + 1;
+  const nextYear = m === 12 ? y + 1 : y;
+  return `${nextYear}-${String(nextMonth).padStart(2, "0")}`;
+}
+
+function selectableExpenseCategories(categories: Category[]): Category[] {
+  return categories.filter(
+    (c) => c.kind === "expense" && c.name !== RESELL_LOSS_CATEGORY_NAME,
+  );
 }
 
 async function fetchDashboard(date: string): Promise<Dashboard> {
@@ -684,6 +702,7 @@ export function LedgerApp() {
                   }
                   onOpenCard={(id) => setCardSheet(id)}
                   onAddCard={() => setCardSheet("new")}
+                  onOpenBills={() => setBillsOpen(true)}
                   onAddPhoto={async (dataUrl) => {
                     const next = await run(() =>
                       postLedger({ action: "add_cheer_photo", dataUrl }, viewDate),
@@ -1066,7 +1085,7 @@ function ModalShell({
   footer?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 w-full min-w-0 max-w-full flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 px-5 pt-5 pb-3">
         <div className="min-w-0">
           <p className="truncate text-[16px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
@@ -1085,7 +1104,9 @@ function ModalShell({
           <X className="size-4" />
         </button>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 pt-1 pb-5">{children}</div>
+      <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-x-none px-5 pt-1 pb-5 [&>*]:min-w-0 [&>*]:max-w-full">
+        {children}
+      </div>
       {footer ? (
         <div className="shrink-0 border-t border-[#F2F4F6] px-5 py-3 dark:border-[#2A303C]">
           {footer}
@@ -1104,7 +1125,7 @@ function PrepaidSourcePicker({
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
         {PREPAID_SOURCE_CHIPS.map((chip) => (
           <button
             key={chip}
@@ -1310,7 +1331,17 @@ function AccordionSection({
         </button>
         {action ? <div className="shrink-0">{action}</div> : null}
       </div>
-      {open ? <div className="px-4 pb-3.5">{children}</div> : null}
+      <div
+        aria-hidden={!open}
+        className={cn(
+          "grid min-w-0 transition-[grid-template-rows,opacity] duration-200 ease-out",
+          open ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 min-w-0 overflow-hidden">
+          <div className="min-w-0 px-4 pb-3.5">{children}</div>
+        </div>
+      </div>
     </Card>
   );
 }
@@ -1327,7 +1358,7 @@ function WonInput({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center gap-2", className)}>
+    <div className={cn("flex min-w-0 max-w-full items-center gap-2", className)}>
       <Input
         value={value}
         onChange={(e) => onChange(formatWonInput(e.target.value))}
@@ -1377,12 +1408,12 @@ function QuickAmountButtons({
   onAdd: (next: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-4 gap-1.5">
+    <div className="grid min-w-0 max-w-full grid-cols-4 gap-1.5">
       {QUICK_AMOUNTS.map((delta) => (
         <button
           key={delta}
           type="button"
-          className="h-10 rounded-xl bg-[#F2F4F6] text-[13px] font-medium text-[#4E5968] dark:bg-[#1C212B] dark:text-[#C5CDD6]"
+          className="h-10 min-w-0 rounded-xl bg-[#F2F4F6] text-[13px] font-medium text-[#4E5968] dark:bg-[#1C212B] dark:text-[#C5CDD6]"
           onClick={() => {
             const current = parseWonInput(amount) ?? 0;
             onAdd(formatWonInput(String(current + delta)));
@@ -1395,7 +1426,7 @@ function QuickAmountButtons({
         type="button"
         aria-label="금액 비우기"
         title="금액 비우기"
-        className="flex h-10 items-center justify-center rounded-xl bg-[#F2F4F6] text-[16px] font-medium text-[#8B95A1] dark:bg-[#1C212B]"
+        className="flex h-10 min-w-0 items-center justify-center rounded-xl bg-[#F2F4F6] text-[16px] font-medium text-[#8B95A1] dark:bg-[#1C212B]"
         onClick={() => onAdd("")}
       >
         ×
@@ -1460,14 +1491,14 @@ function TodayCardStrip({
               type="button"
               aria-pressed={active}
               className={cn(
-                "flex h-auto min-w-[164px] shrink-0 flex-col justify-between rounded-2xl border-2 border-transparent px-3.5 py-3 text-left transition-colors",
+                "flex h-auto min-w-[184px] shrink-0 flex-col justify-between rounded-2xl border-2 border-transparent px-3.5 py-3 text-left transition-colors",
                 active
                   ? "border-[#2DB87E] bg-white shadow-[0_2px_10px_rgba(45,184,126,0.16)] dark:bg-[#1C212B]"
                   : "bg-[#F7F8FA] ring-1 ring-inset ring-black/[0.04] dark:bg-[#1C212B] dark:ring-white/[0.05]",
               )}
               onClick={() => onToggle(card.cardId)}
             >
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span
                     className="size-2.5 shrink-0 rounded-full"
@@ -1482,10 +1513,40 @@ function TodayCardStrip({
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-1.5 text-[19px] leading-none font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
-                  {money(card.spent, hide)}
-                </p>
-                <p className="mt-1 text-[11px] text-[#8B95A1]">이번 달 사용</p>
+                <div className="mt-2 space-y-1">
+                  <div className="flex items-baseline justify-between gap-1.5">
+                    <span className="shrink-0 text-[10.5px] font-normal text-[#8B95A1]">실제 사용</span>
+                    <span className="min-w-0 truncate text-[13px] leading-none font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                      {money(card.spent, hide)}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-1.5">
+                    <span className="shrink-0 text-[10.5px] font-normal text-[#8B95A1]">선결제</span>
+                    <span
+                      className={cn(
+                        "min-w-0 truncate text-[11.5px] leading-none font-medium tabular-nums",
+                        card.prepaidThisMonth > 0
+                          ? "text-[#191F28] dark:text-[#F2F4F6]"
+                          : "text-[#B0B8C1] dark:text-[#6B7684]",
+                      )}
+                    >
+                      {money(card.prepaidThisMonth, hide)}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-1.5">
+                    <span className="shrink-0 text-[10.5px] font-normal text-[#8B95A1]">
+                      결제일 납부액
+                    </span>
+                    <span className="min-w-0 truncate text-[12px] leading-none font-semibold tabular-nums text-[#1F9D6A]">
+                      {money(card.nextMonthExpected, hide)}
+                    </span>
+                  </div>
+                  {card.paybackDeduction > 0 ? (
+                    <p className="text-right text-[10px] font-normal text-[#1F9D6A]">
+                      페이백 차감 −{money(card.paybackDeduction, hide)}
+                    </p>
+                  ) : null}
+                </div>
                 <div className="mt-1.5 min-h-[26px]">
                   {card.monthLimit > 0 ? (
                     <>
@@ -1921,7 +1982,7 @@ function ToggleSwitch({
       onClick={() => onChange(!checked)}
       className="group flex w-full items-center justify-between gap-3 rounded-xl text-left text-[14px] font-medium outline-none"
     >
-      <span>{label}</span>
+      <span className="min-w-0 flex-1 text-left">{label}</span>
       <span
         aria-hidden="true"
         className={cn(
@@ -1979,6 +2040,38 @@ function CardSpendRow({ card, hide }: { card: CardSpend; hide: boolean }) {
         </span>
         <span className="shrink-0 text-[14px] font-semibold">{money(card.spent, hide)}</span>
       </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        <div className="min-w-0 rounded-xl bg-[#F7F8FA] px-2 py-1.5 dark:bg-[#1C212B]">
+          <p className="truncate text-[10px] font-normal text-[#8B95A1]">실제 사용</p>
+          <p className="truncate text-[12px] font-semibold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+            {money(card.spent, hide)}
+          </p>
+        </div>
+        <div className="min-w-0 rounded-xl bg-[#F7F8FA] px-2 py-1.5 dark:bg-[#1C212B]">
+          <p className="truncate text-[10px] font-normal text-[#8B95A1]">선결제</p>
+          <p
+            className={cn(
+              "truncate text-[12px] font-semibold tabular-nums",
+              card.prepaidThisMonth > 0
+                ? "text-[#191F28] dark:text-[#F2F4F6]"
+                : "text-[#B0B8C1] dark:text-[#6B7684]",
+            )}
+          >
+            {money(card.prepaidThisMonth, hide)}
+          </p>
+        </div>
+        <div className="min-w-0 rounded-xl bg-[#F7F8FA] px-2 py-1.5 dark:bg-[#1C212B]">
+          <p className="truncate text-[10px] font-normal text-[#8B95A1]">결제일 납부액</p>
+          <p className="truncate text-[12px] font-semibold tabular-nums text-[#1F9D6A]">
+            {money(card.nextMonthExpected, hide)}
+          </p>
+        </div>
+      </div>
+      {card.paybackDeduction > 0 ? (
+        <p className="text-right text-[11px] font-medium tabular-nums text-[#1F9D6A]">
+          모두의카드 페이백 차감 −{money(card.paybackDeduction, hide)}
+        </p>
+      ) : null}
       {card.monthLimit > 0 ? (
         <>
           <div className="flex items-center justify-between text-[12px] text-[#8B95A1]">
@@ -2028,6 +2121,9 @@ function CardSpendRow({ card, hide }: { card: CardSpend; hide: boolean }) {
           {card.daysUntilDue === 0 ? " · 오늘" : ` · ${card.daysUntilDue}일 뒤`}
           {card.prepaidDeduction > 0
             ? ` · 선결제 ${money(card.prepaidDeduction, hide)} 차감`
+            : ""}
+          {card.paybackDeduction > 0
+            ? ` · 페이백 ${money(card.paybackDeduction, hide)} 차감`
             : ""}
         </p>
       ) : null}
@@ -2787,85 +2883,6 @@ function BudgetZeroCard({
   );
 }
 
-function SideIncomeSplitCard({
-  dash,
-  hide,
-  busyId,
-  onSplit,
-  onAddSide,
-}: {
-  dash: Dashboard;
-  hide: boolean;
-  busyId: string | null;
-  onSplit: (transactionId: string) => void;
-  onAddSide: () => void;
-}) {
-  const sideItems = dash.monthItems.filter(
-    (item) => item.type === "income" && item.categoryName === SIDE_INCOME_CATEGORY_NAME,
-  );
-  const splitIds = new Set(dash.splitSideIncomeIds ?? []);
-  return (
-    <Card>
-      <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[14px] font-semibold">
-          <Trophy className="size-4 text-[#1F9D6A]" />
-          부업 수입 자동 분배
-        </p>
-        <span className="shrink-0 text-[11px] font-normal text-[#8B95A1]">
-          빚 {dash.settings.sideSplitDebt}% · 저금통 {dash.settings.sideSplitJar1}% ·{" "}
-          {dash.settings.sideSplitJar2}%
-        </span>
-      </div>
-      {sideItems.length === 0 ? (
-        <button
-          type="button"
-          className="mt-2.5 w-full rounded-xl border border-dashed border-[#D7DCE1] px-3.5 py-3 text-left text-[12.5px] font-medium text-[#6B7684] dark:border-[#2A303C]"
-          onClick={onAddSide}
-        >
-          이번 달 부업 수입이 없어요.{" "}
-          <span className="font-medium text-[#1F9D6A]">부업 기록하기 →</span>
-        </button>
-      ) : (
-        <ul className="mt-2.5 space-y-1.5">
-          {sideItems.map((item) => {
-            const split = splitIds.has(item.id);
-            return (
-              <li
-                key={item.id}
-                className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 dark:bg-[#171A21]"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-medium text-[#191F28] dark:text-[#F2F4F6]">
-                    {item.memo || "부업"}
-                  </span>
-                  <span className="block text-[11px] text-[#8B95A1]">
-                    {formatKoreanDateShort(item.date)} · {money(item.amount, hide)}
-                  </span>
-                </span>
-                {split ? (
-                  <span className="shrink-0 rounded-full tone-soft-ok px-2 py-1 text-[11px] font-medium">
-                    분배 완료
-                  </span>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busyId === item.id}
-                    className="shrink-0 rounded-lg bg-[#2DB87E] text-[11.5px] text-white hover:bg-[#24A06D]"
-                    onClick={() => onSplit(item.id)}
-                  >
-                    자동 분배하기
-                  </Button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
 function GoalsPane({
   dash,
   hide,
@@ -2912,7 +2929,6 @@ function GoalsPane({
   const [debtSheetOpen, setDebtSheetOpen] = useState(false);
   const [repayOpen, setRepayOpen] = useState(false);
   const [jarSheet, setJarSheet] = useState<string | "new" | null>(null);
-  const [sideBusyId, setSideBusyId] = useState<string | null>(null);
   const jarForSheet =
     jarSheet && jarSheet !== "new"
       ? ((dash.savingsJars ?? []).find((jar) => jar.id === jarSheet) ?? null)
@@ -2947,32 +2963,6 @@ function GoalsPane({
           ? `빚 갚기 기록 · 완납일 ${savedMonths}개월 당겨졌어요!`
           : "빚 갚기 기록했어요",
       );
-    }
-  }
-
-  async function handleSplit(transactionId: string) {
-    if (sideBusyId) return;
-    setSideBusyId(transactionId);
-    try {
-      const prevMilestone = dash.debt.milestone;
-      const next = await onAction({
-        action: "split_side_income",
-        transactionId,
-        date: dash.today,
-      });
-      if (!next) return;
-      if (next.debt.milestone > prevMilestone) {
-        onPink({
-          key: Date.now(),
-          title: `빚 ${next.debt.milestone}% 돌파!`,
-          message: debtMilestoneMessage(next.debt.milestone) ?? "갚아냈어요!",
-          detail: `남은 빚 ${money(next.debt.remainingAmount, hide)}`,
-        });
-      } else {
-        onToast("부업 수입을 분배했어요");
-      }
-    } finally {
-      setSideBusyId(null);
     }
   }
 
@@ -3033,14 +3023,6 @@ function GoalsPane({
           if (next) onToast("0원 예산 배분을 저장했어요");
           return Boolean(next);
         }}
-      />
-
-      <SideIncomeSplitCard
-        dash={dash}
-        hide={hide}
-        busyId={sideBusyId}
-        onSplit={(id) => void handleSplit(id)}
-        onAddSide={onAddSide}
       />
 
       {dash.budgetActive ? (
@@ -3377,8 +3359,39 @@ function GoalsPane({
                       />
                       <span className="truncate">{card.name}</span>
                     </span>
-                    <span className="shrink-0 font-semibold">{money(card.spent, hide)}</span>
                   </div>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                    <div className="min-w-0 rounded-xl bg-white px-2 py-1.5 dark:bg-[#171A21]">
+                      <p className="truncate text-[10px] font-normal text-[#8B95A1]">실제 사용</p>
+                      <p className="truncate text-[12px] font-semibold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                        {money(card.spent, hide)}
+                      </p>
+                    </div>
+                    <div className="min-w-0 rounded-xl bg-white px-2 py-1.5 dark:bg-[#171A21]">
+                      <p className="truncate text-[10px] font-normal text-[#8B95A1]">선결제</p>
+                      <p
+                        className={cn(
+                          "truncate text-[12px] font-semibold tabular-nums",
+                          card.prepaidThisMonth > 0
+                            ? "text-[#191F28] dark:text-[#F2F4F6]"
+                            : "text-[#B0B8C1] dark:text-[#6B7684]",
+                        )}
+                      >
+                        {money(card.prepaidThisMonth, hide)}
+                      </p>
+                    </div>
+                    <div className="min-w-0 rounded-xl bg-white px-2 py-1.5 dark:bg-[#171A21]">
+                      <p className="truncate text-[10px] font-normal text-[#8B95A1]">결제일 납부액</p>
+                      <p className="truncate text-[12px] font-semibold tabular-nums text-[#1F9D6A]">
+                        {money(card.nextMonthExpected, hide)}
+                      </p>
+                    </div>
+                  </div>
+                  {card.paybackDeduction > 0 ? (
+                    <p className="mt-1 text-right text-[11px] font-medium tabular-nums text-[#1F9D6A]">
+                      모두의카드 페이백 차감 −{money(card.paybackDeduction, hide)}
+                    </p>
+                  ) : null}
                   {card.monthLimit > 0 ? (
                     <>
                       <p className="mt-0.5 text-[11.5px] text-[#8B95A1]">
@@ -3694,7 +3707,7 @@ function SmsPasteModal({
   }) => void;
 }) {
   const [raw, setRaw] = useState("");
-  const expenseCats = dash.categories.filter((c) => c.kind === "expense");
+  const expenseCats = selectableExpenseCategories(dash.categories);
   const parsed = raw.trim()
     ? parseCardSmsForLedger(raw, {
         referenceDate: defaultDate,
@@ -3800,7 +3813,7 @@ function QuickAdd({
   onSubmit: (body: Record<string, unknown>) => Promise<PostResult | null>;
   onSaved: (message: string, undoId?: string) => void;
 }) {
-  const expenseCats = dash.categories.filter((c) => c.kind === "expense");
+  const expenseCats = selectableExpenseCategories(dash.categories);
   const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -3904,7 +3917,7 @@ function QuickAddDetailModal({
   onSaved: (message: string, undoId?: string) => void;
   onClose: () => void;
 }) {
-  const expenseCats = dash.categories.filter((c) => c.kind === "expense");
+  const expenseCats = selectableExpenseCategories(dash.categories);
   const incomeCats = dash.categories.filter((c) => c.kind === "income");
   const activeCards = (dash.cards ?? []).filter((c) => c.active);
   const [mode, setMode] = useState<"expense" | "income">("expense");
@@ -4034,8 +4047,8 @@ function QuickAddDetailModal({
             </Button>
           }
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
+          <div className="flex min-w-0 max-w-full items-center justify-between gap-2">
+            <div className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
               {(
                 [
                   { id: "expense" as const, label: "지출" },
@@ -4070,9 +4083,9 @@ function QuickAddDetailModal({
           </div>
 
           {mode === "expense" && presets.length > 0 ? (
-            <div>
+            <div className="min-w-0 max-w-full">
               <p className="mb-1.5 text-[11.5px] font-normal text-[#8B95A1]">자주 쓴 칩</p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
                 {presets.map((item) => (
                   <button
                     key={`${item.categoryId}-${item.amount}-${item.memo}`}
@@ -4093,7 +4106,7 @@ function QuickAddDetailModal({
           <QuickAmountButtons amount={amount} onAdd={setAmount} />
 
           {mode === "expense" ? (
-            <div className="rounded-2xl bg-[#F7F8FA] px-4 py-3 dark:bg-[#1C212B]">
+            <div className="min-w-0 max-w-full rounded-2xl bg-[#F7F8FA] px-4 py-3 dark:bg-[#1C212B]">
               <ToggleSwitch
                 label="리셀 매입"
                 checked={resellBuy}
@@ -4106,21 +4119,21 @@ function QuickAddDetailModal({
           ) : null}
 
           {!(mode === "expense" && resellBuy) ? (
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid min-w-0 max-w-full grid-cols-3 gap-1.5">
             {cats.map((c) => (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => setCategoryId(c.id)}
                 className={cn(
-                  "flex h-9 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-medium",
+                  "flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[12px] font-medium",
                   categoryId === c.id
                     ? "bg-[#191F28] text-white dark:bg-[#F2F4F6] dark:text-[#191F28]"
                     : "bg-[#F2F4F6] text-[#4E5968] dark:bg-[#1C212B] dark:text-[#C5CDD6]",
                 )}
               >
                 <CategoryBadge name={c.name} small />
-                {c.name}
+                <span className="min-w-0 truncate">{c.name}</span>
               </button>
             ))}
           </div>
@@ -4143,10 +4156,11 @@ function QuickAddDetailModal({
             value={txDate}
             onChange={(e) => setTxDate(e.target.value)}
             aria-label="날짜"
+            className="min-w-0 max-w-full"
           />
 
           {mode === "expense" && activeCards.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => setCardId("")}
@@ -4184,7 +4198,7 @@ function QuickAddDetailModal({
                 <p className="mb-1.5 text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
                   할부
                 </p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
                   {INSTALLMENT_OPTIONS.map((opt) => (
                     <button
                       key={opt.months}
@@ -4937,6 +4951,7 @@ function TodayTab({
     : activeItems
         .filter((item) => item.prepaid)
         .reduce((sum, item) => sum + item.amount, 0);
+  const activePayback = activeSpend?.paybackDeduction ?? 0;
   const activeNextExpected = activeSpend
     ? activeSpend.nextMonthExpected
     : Math.max(0, activeTotal - activePrepaidTotal);
@@ -5132,27 +5147,39 @@ function TodayTab({
               </div>
 
               <div className="mt-3 grid grid-cols-3 gap-1.5">
-                <div className="rounded-xl bg-white px-2.5 py-2 dark:bg-[#171A21]">
-                  <p className="text-[10.5px] font-normal text-[#8B95A1]">총 쓴 금액</p>
-                  <p className="mt-0.5 text-[13px] font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                <div className="min-w-0 rounded-xl bg-white px-2.5 py-2 dark:bg-[#171A21]">
+                  <p className="truncate text-[10.5px] font-normal text-[#8B95A1]">실제 사용</p>
+                  <p className="mt-0.5 truncate text-[13px] font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
                     {money(activeTotal, hide)}
                   </p>
                 </div>
-                <div className="rounded-xl bg-white px-2.5 py-2 dark:bg-[#171A21]">
-                  <p className="text-[10.5px] font-normal text-[#8B95A1]">선결제한 금액</p>
-                  <p className="mt-0.5 text-[13px] font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                <div className="min-w-0 rounded-xl bg-white px-2.5 py-2 dark:bg-[#171A21]">
+                  <p className="truncate text-[10.5px] font-normal text-[#8B95A1]">선결제</p>
+                  <p
+                    className={cn(
+                      "mt-0.5 truncate text-[13px] font-semibold tracking-tight tabular-nums",
+                      activePrepaidTotal > 0
+                        ? "text-[#191F28] dark:text-[#F2F4F6]"
+                        : "text-[#B0B8C1] dark:text-[#6B7684]",
+                    )}
+                  >
                     {money(activePrepaidTotal, hide)}
                   </p>
                 </div>
-                <div className="rounded-xl bg-white px-2.5 py-2 dark:bg-[#171A21]">
-                  <p className="text-[10.5px] font-normal text-[#8B95A1]">
-                    다음 달 결제 예정
+                <div className="min-w-0 rounded-xl bg-white px-2.5 py-2 dark:bg-[#171A21]">
+                  <p className="truncate text-[10.5px] font-normal text-[#8B95A1]">
+                    결제일 납부액
                   </p>
-                  <p className="mt-0.5 text-[13px] font-semibold tracking-tight tabular-nums text-[#1F9D6A]">
+                  <p className="mt-0.5 truncate text-[13px] font-semibold tracking-tight tabular-nums text-[#1F9D6A]">
                     {money(activeNextExpected, hide)}
                   </p>
                 </div>
               </div>
+              {activePayback > 0 ? (
+                <p className="mt-1.5 text-right text-[11.5px] font-medium tabular-nums text-[#1F9D6A]">
+                  모두의카드 페이백 차감 −{money(activePayback, hide)}
+                </p>
+              ) : null}
               <div className="mt-3 flex items-center justify-between gap-2">
                 {activeSpend && activeSpend.performanceTarget > 0 ? (
                   <p
@@ -5378,7 +5405,6 @@ function ResellSettleModal({
   const [selectedId, setSelectedId] = useState("");
   const [saleAmount, setSaleAmount] = useState("");
   const [soldAt, setSoldAt] = useState(todayKeyKst());
-  const [autoSplit, setAutoSplit] = useState(true);
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -5388,7 +5414,6 @@ function ResellSettleModal({
     setSelectedId(pending[0]?.id ?? "");
     setSaleAmount("");
     setSoldAt(todayKeyKst());
-    setAutoSplit(true);
     setBusy(false);
     setDeletingId(null);
     // Reset only when the modal opens.
@@ -5403,7 +5428,6 @@ function ResellSettleModal({
       ? resellNetProfit(selected.costAmount, saleParsed)
       : null;
   const tone = netProfit == null ? "even" : resellProfitTone(netProfit);
-  const willSplit = autoSplit && netProfit != null && netProfit > 0;
 
   async function settle() {
     if (!selected || saleParsed == null || busy) return;
@@ -5414,15 +5438,12 @@ function ResellSettleModal({
         id: selected.id,
         saleAmount: saleParsed,
         soldAt,
-        autoSplit,
       });
       if (!next) return;
       const profit = resellNetProfit(selected.costAmount, saleParsed);
       onToast(
         profit > 0
-          ? willSplit
-            ? `정산 완료 · 순수익 ${formatWon(profit)} 기록하고 자동 분배했어요`
-            : `정산 완료 · 순수익 ${formatWon(profit)}을 부업 수입으로 기록했어요`
+          ? `정산 완료 · 순수익 ${formatWon(profit)}을 부업 수입으로 기록했어요`
           : profit < 0
             ? `정산 완료 · 리셀 손실 ${formatWon(-profit)} 표시했어요`
             : "정산 완료 · 본전이라 기록할 차액이 없어요",
@@ -5522,15 +5543,6 @@ function ResellSettleModal({
                   />
                 </Field>
 
-                <ToggleSwitch
-                  label="순수익 자동 분배"
-                  checked={autoSplit}
-                  onChange={setAutoSplit}
-                />
-                <p className="-mt-1.5 text-[11px] leading-4 text-[#8B95A1]">
-                  순수익만 빚 · 원필이 저금통 · 여행 저금통에 나눠 담아요.
-                </p>
-
                 <div className="rounded-2xl bg-[#F7F8FA] px-4 py-3.5 dark:bg-[#1C212B]">
                   <p className="text-[11.5px] font-normal text-[#8B95A1]">정산 미리보기</p>
                   <p
@@ -5550,9 +5562,7 @@ function ResellSettleModal({
                   {netProfit != null ? (
                     <p className="mt-1.5 text-[11.5px] text-[#8B95A1]">
                       {netProfit > 0
-                        ? willSplit
-                          ? "순수익을 부업 수입으로 기록하고 바로 자동 분배해요"
-                          : "순수익을 부업 수입으로 기록해요"
+                        ? "순수익을 부업 수입으로 기록해요"
                         : netProfit < 0
                           ? "차액 손실은 '리셀 손실'로 표시해요"
                           : "차액이 없어 수입·지출 기록은 남기지 않아요"}
@@ -5566,7 +5576,7 @@ function ResellSettleModal({
                   className="h-11 w-full rounded-xl"
                   onClick={() => void settle()}
                 >
-                  {willSplit ? "정산 + 자동 분배" : "정산하기"}
+                  판매 정산
                 </Button>
               </>
             ) : null}
@@ -5775,7 +5785,7 @@ function CalendarTab({
           <p className="mb-2 text-[12px] font-medium text-[#1F9D6A]">
             월급날
             {byDate.get(viewDate)?.paydayAdjusted
-              ? ` (주말 보정 → 원래 ${dash.settings.payday}일)`
+              ? ` (주말·공휴일 보정 → 원래 ${dash.settings.payday}일)`
               : ""}
             {" · 예정 "}
             {money(dash.settings.salaryAmount, hide)}
@@ -6314,6 +6324,7 @@ function SettingsTab({
   onSave,
   onOpenCard,
   onAddCard,
+  onOpenBills,
   onAddPhoto,
   onDeletePhoto,
   onPhotoError,
@@ -6327,6 +6338,7 @@ function SettingsTab({
   onSave: (body: Record<string, unknown>) => void;
   onOpenCard: (id: string) => void;
   onAddCard: () => void;
+  onOpenBills: () => void;
   onAddPhoto: (dataUrl: string) => Promise<PostResult | null>;
   onDeletePhoto: (id: string) => Promise<PostResult | null>;
   onPhotoError: (message: string) => void;
@@ -6339,9 +6351,6 @@ function SettingsTab({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cards = dash.cards ?? [];
   const photos = dash.cheerPhotos ?? [];
-  const [splitDebt, setSplitDebt] = useState(String(dash.settings.sideSplitDebt));
-  const [splitJar1, setSplitJar1] = useState(String(dash.settings.sideSplitJar1));
-  const [splitJar2, setSplitJar2] = useState(String(dash.settings.sideSplitJar2));
   const [milestoneLabels, setMilestoneLabels] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const item of mergeMilestones(dash.settings.milestoneLabels)) {
@@ -6352,13 +6361,6 @@ function SettingsTab({
   const milestoneLabelsKey = JSON.stringify(dash.settings.milestoneLabels);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSplitDebt(String(dash.settings.sideSplitDebt));
-    setSplitJar1(String(dash.settings.sideSplitJar1));
-    setSplitJar2(String(dash.settings.sideSplitJar2));
-  }, [dash.settings.sideSplitDebt, dash.settings.sideSplitJar1, dash.settings.sideSplitJar2]);
-
-  useEffect(() => {
     const init: Record<string, string> = {};
     for (const item of mergeMilestones(JSON.parse(milestoneLabelsKey) as Record<string, string>)) {
       init[String(item.amount)] = item.label;
@@ -6366,11 +6368,6 @@ function SettingsTab({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMilestoneLabels(init);
   }, [milestoneLabelsKey]);
-
-  const splitValues = [Number(splitDebt), Number(splitJar1), Number(splitJar2)];
-  const splitSum = splitValues.reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0);
-  const splitValid =
-    splitValues.every((n) => Number.isInteger(n) && n >= 0 && n <= 100) && splitSum === 100;
 
   async function handlePhotoFile(file: File | undefined) {
     if (!file || uploading) return;
@@ -6402,301 +6399,286 @@ function SettingsTab({
 
   return (
     <div className="space-y-3">
-      <Card>
-        <p className="mb-2 text-[14px] font-semibold">예산·월급 배분 시작 월</p>
-        <div className="flex items-center gap-2">
-          <Input
-            type="month"
-            value={dash.settings.budgetStartMonth}
-            min="2000-01"
-            max="2100-12"
-            onChange={(e) => {
-              const value = e.target.value;
-              if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
-                onSave({ budgetStartMonth: value });
-              }
-            }}
-            className="min-w-0 flex-1"
-          />
-        </div>
-        <p className="mt-2 text-[11.5px] font-normal text-[#4E5968] dark:text-[#C5CDD6]">
-          {dash.budgetActive
-            ? `${monthKeyLabel(dash.settings.budgetStartMonth)}부터 적용 중`
-            : `${monthKeyLabel(dash.settings.budgetStartMonth)} 1일부터 적용`}
-        </p>
-      </Card>
-
-      <Card>
-        <p className="text-[14px] font-semibold">부업 수입 자동 분배 비율</p>
-        <p className="mt-1 text-[11.5px] text-[#8B95A1]">
-          빚 갚기 · 원필이 저금통 · 여행 저금통에 나눌 비율 (합계 100%)
-        </p>
-        <div className="mt-2.5 grid grid-cols-3 gap-2">
-          <Field label="빚 %">
-            <Input
-              value={splitDebt}
-              onChange={(e) => setSplitDebt(e.target.value.replace(/\D/g, "").slice(0, 3))}
-              inputMode="numeric"
-              className="h-10 rounded-lg text-[13px]"
-            />
-          </Field>
-          <Field label="원필이 %">
-            <Input
-              value={splitJar1}
-              onChange={(e) => setSplitJar1(e.target.value.replace(/\D/g, "").slice(0, 3))}
-              inputMode="numeric"
-              className="h-10 rounded-lg text-[13px]"
-            />
-          </Field>
-          <Field label="여행 %">
-            <Input
-              value={splitJar2}
-              onChange={(e) => setSplitJar2(e.target.value.replace(/\D/g, "").slice(0, 3))}
-              inputMode="numeric"
-              className="h-10 rounded-lg text-[13px]"
-            />
-          </Field>
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <p
-            className={cn(
-              "text-[11.5px] font-normal",
-              splitValid ? "tone-text-ok" : "tone-text-over",
-            )}
-          >
-            합계 {splitSum}%{splitValid ? " · OK" : " · 100%로 맞춰 주세요"}
-          </p>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!splitValid}
-            className="shrink-0 rounded-lg bg-[#2DB87E] text-white hover:bg-[#24A06D]"
-            onClick={() =>
-              onSave({
-                sideSplitDebt: Number(splitDebt),
-                sideSplitJar1: Number(splitJar1),
-                sideSplitJar2: Number(splitJar2),
-              })
-            }
-          >
-            비율 저장
-          </Button>
-        </div>
-      </Card>
-
-      <Card>
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold">참음 도감 문구</p>
-            <p className="mt-1 text-[11.5px] text-[#8B95A1]">
-              3만~100만 단계 이름을 직접 바꿔요
-            </p>
-          </div>
-          <button
-            type="button"
-            className="shrink-0 text-[12px] font-medium text-[#8B95A1]"
-            onClick={() => {
-              const init: Record<string, string> = {};
-              for (const item of DEFAULT_MILESTONES) {
-                init[String(item.amount)] = item.label;
-              }
-              setMilestoneLabels(init);
-            }}
-          >
-            기본값
-          </button>
-        </div>
-        <div className="mt-2.5 space-y-1.5">
-          {DEFAULT_MILESTONES.map((item) => (
-            <div key={item.amount} className="flex items-center gap-2">
-              <span className="w-[52px] shrink-0 text-[11.5px] font-medium tabular-nums text-[#6B7684]">
-                {formatManWon(item.amount)}
-              </span>
-              <Input
-                value={milestoneLabels[String(item.amount)] ?? ""}
-                onChange={(e) =>
-                  setMilestoneLabels((prev) => ({
-                    ...prev,
-                    [String(item.amount)]: e.target.value.slice(0, 30),
-                  }))
-                }
-                placeholder={item.label}
-                className="h-9 rounded-lg text-[12.5px]"
-              />
-            </div>
-          ))}
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-2.5 h-10 w-full rounded-xl"
-          onClick={() => onSaveMilestoneLabels(milestoneLabels)}
-        >
-          도감 문구 저장
-        </Button>
-      </Card>
-
-      <Card>
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <p className="text-[14px] font-semibold">카드 관리</p>
-          <button
-            type="button"
-            className="shrink-0 text-[12px] font-medium text-[#1F9D6A]"
-            onClick={onAddCard}
-          >
-            + 카드 추가
-          </button>
-        </div>
-        {cards.length === 0 ? (
-          <button
-            type="button"
-            className="w-full rounded-2xl bg-white px-3.5 py-3 text-left text-[12px] text-[#8B95A1] dark:bg-[#171A21]"
-            onClick={onAddCard}
-          >
-            아직 카드가 없어요. 첫 카드를 추가해 보세요.
-            <span className="ml-1 font-medium text-[#1F9D6A]">추가 →</span>
-          </button>
-        ) : (
-          <div className="space-y-2">
-            {cards.map((card) => {
-              const spend = dash.cardSpend.find((item) => item.cardId === card.id);
-              return (
-                <button
-                  key={card.id}
-                  type="button"
-                  onClick={() => onOpenCard(card.id)}
-                  className="flex w-full items-start justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-left dark:bg-[#171A21]"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#191F28] dark:text-[#F2F4F6]">
-                      <span
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ background: card.color }}
-                      />
-                      <span className="truncate">{card.name}</span>
-                      {!card.active ? (
-                        <span className="rounded-full bg-[#F2F4F6] px-1.5 py-0.5 text-[10px] font-medium text-[#8B95A1] dark:bg-[#171A21]">
-                          중지
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="mt-1 block text-[11.5px] leading-4 text-[#8B95A1]">
-                      한도 {card.monthLimit > 0 ? compactMoney(card.monthLimit, hide) : "없음"}
-                      {card.performanceTarget > 0
-                        ? ` · 실적 ${compactMoney(card.performanceTarget, hide)}`
-                        : ""}
-                      {card.billingDay > 0 ? ` · ${card.billingDay}일 결제` : ""}
-                      {spend ? ` · 이번 달 ${money(spend.spent, hide)}` : ""}
-                    </span>
-                    <BenefitTags benefit={card.benefit} className="mt-1.5" />
-                  </span>
-                  <span className="shrink-0 text-[12px] font-medium text-[#1F9D6A]">편집</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </Card>
-
-      <Card>
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <p className="text-[14px] font-semibold">응원 사진</p>
-          <span className="text-[11.5px] font-normal text-[#8B95A1]">
-            {photos.length}/{MAX_CHEER_PHOTOS}
-          </span>
-        </div>
-        <div className={photos.length > 0 ? "grid grid-cols-3 gap-2" : ""}>
-          {photos.map((photo) => (
-            <div
-              key={photo.id}
-              className="relative aspect-square overflow-hidden rounded-2xl bg-white dark:bg-[#171A21]"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={photo.dataUrl}
-                alt="응원 사진"
-                className="h-full w-full object-cover"
-              />
+      <AccordionSection
+        title="카드 · 구독"
+        summary={cards.length > 0 ? `카드 ${cards.length}장` : "카드를 추가해 보세요"}
+        defaultOpen
+      >
+        <div className="space-y-2.5">
+          <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+                카드 관리
+              </p>
               <button
                 type="button"
-                aria-label="사진 삭제"
-                disabled={deletingPhotoId === photo.id}
-                className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm disabled:opacity-40"
-                onClick={() => void handlePhotoDelete(photo.id)}
+                className="shrink-0 text-[12px] font-medium text-[#1F9D6A]"
+                onClick={onAddCard}
               >
-                <Trash2 className="size-3.5" />
+                + 카드 추가
               </button>
             </div>
-          ))}
-          {photos.length < MAX_CHEER_PHOTOS ? (
-            <label
-              className={cn(
-                "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-[#D8DEE5] bg-white text-[11.5px] font-medium text-[#8B95A1] dark:border-[#2A303C] dark:bg-[#171A21]",
-                photos.length > 0 ? "aspect-square" : "w-full py-6",
-                uploading && "pointer-events-none opacity-60",
-              )}
-            >
-              <ImagePlus className="size-5" />
-              {uploading ? "추가 중" : "사진 추가"}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                className="sr-only"
-                disabled={uploading}
-                onChange={(e) => void handlePhotoFile(e.target.files?.[0])}
-              />
-            </label>
-          ) : null}
+            {cards.length === 0 ? (
+              <button
+                type="button"
+                className="w-full rounded-2xl bg-[#F7F8FA] px-3.5 py-3 text-left text-[12px] text-[#8B95A1] dark:bg-[#1C212B]"
+                onClick={onAddCard}
+              >
+                아직 카드가 없어요. 첫 카드를 추가해 보세요.
+                <span className="ml-1 font-medium text-[#1F9D6A]">추가 →</span>
+              </button>
+            ) : (
+              <div className="space-y-1.5">
+                {cards.map((card) => {
+                  const spend = dash.cardSpend.find((item) => item.cardId === card.id);
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => onOpenCard(card.id)}
+                      className="flex w-full items-start justify-between gap-2 rounded-2xl bg-[#F7F8FA] px-3.5 py-2.5 text-left dark:bg-[#1C212B]"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#191F28] dark:text-[#F2F4F6]">
+                          <span
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{ background: card.color }}
+                          />
+                          <span className="truncate">{card.name}</span>
+                          {!card.active ? (
+                            <span className="rounded-full bg-[#F2F4F6] px-1.5 py-0.5 text-[10px] font-medium text-[#8B95A1] dark:bg-[#171A21]">
+                              중지
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="mt-1 block text-[11.5px] leading-4 text-[#8B95A1]">
+                          한도 {card.monthLimit > 0 ? compactMoney(card.monthLimit, hide) : "없음"}
+                          {card.performanceTarget > 0
+                            ? ` · 실적 ${compactMoney(card.performanceTarget, hide)}`
+                            : ""}
+                          {card.billingDay > 0 ? ` · ${card.billingDay}일 결제` : ""}
+                          {spend ? ` · 실제 사용 ${money(spend.spent, hide)}` : ""}
+                          {spend && spend.paybackDeduction > 0
+                            ? ` · 페이백 차감 −${money(spend.paybackDeduction, hide)}`
+                            : ""}
+                        </span>
+                        <BenefitTags benefit={card.benefit} className="mt-1.5" />
+                      </span>
+                      <span className="shrink-0 text-[12px] font-medium text-[#1F9D6A]">편집</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between rounded-2xl bg-white px-3.5 py-2.5 text-left dark:bg-[#171A21]"
+            onClick={onOpenBills}
+          >
+            <span className="text-[12px] text-[#8B95A1]">고정비와 구독 관리·추가</span>
+            <span className="shrink-0 text-[12px] font-medium text-[#1F9D6A]">관리</span>
+          </button>
         </div>
-      </Card>
+      </AccordionSection>
 
-      <Card>
-        <p className="mb-3 text-[14px] font-semibold">주 시작 요일</p>
-        <div className="grid grid-cols-7 gap-1">
-          {WEEKDAYS.map((label, idx) => (
-            <button
-              key={label}
+      <AccordionSection
+        title="예산 · 월급"
+        summary={`월급날 ${dash.settings.payday}일 · ${monthKeyLabel(dash.settings.budgetStartMonth)}부터`}
+      >
+        <div className="space-y-2.5">
+          <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+            <p className="mb-2 text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+              예산·월급 배분 시작 월
+            </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <Input
+                type="month"
+                value={dash.settings.budgetStartMonth}
+                min="2000-01"
+                max="2100-12"
+                onChange={(e) => {
+                  const value = e.target.value;
+                  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
+                    onSave({ budgetStartMonth: value });
+                  }
+                }}
+                className="min-w-0 max-w-full flex-1"
+              />
+            </div>
+            <p className="mt-2 text-[11.5px] font-normal text-[#4E5968] dark:text-[#C5CDD6]">
+              {dash.budgetActive
+                ? `${monthKeyLabel(dash.settings.budgetStartMonth)}부터 적용 중`
+                : `${monthKeyLabel(dash.settings.budgetStartMonth)} 1일부터 적용`}
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+            <p className="mb-2 text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+              주 시작 요일
+            </p>
+            <div className="grid grid-cols-7 gap-1">
+              {WEEKDAYS.map((label, idx) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => {
+                    onSave({ weekStartDay: idx });
+                  }}
+                  className={cn(
+                    "min-w-0 rounded-xl py-2 text-[12px] font-medium",
+                    dash.settings.weekStartDay === idx
+                      ? "bg-[#2DB87E] text-white"
+                      : "bg-[#F7F8FA] text-[#4E5968] dark:bg-[#1C212B] dark:text-[#C5CDD6]",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+                  참음 도감 문구
+                </p>
+                <p className="mt-1 text-[11.5px] text-[#8B95A1]">
+                  3만~100만 단계 이름을 직접 바꿔요
+                </p>
+              </div>
+              <button
+                type="button"
+                className="shrink-0 text-[12px] font-medium text-[#8B95A1]"
+                onClick={() => {
+                  const init: Record<string, string> = {};
+                  for (const item of DEFAULT_MILESTONES) {
+                    init[String(item.amount)] = item.label;
+                  }
+                  setMilestoneLabels(init);
+                }}
+              >
+                기본값
+              </button>
+            </div>
+            <div className="mt-2.5 space-y-1.5">
+              {DEFAULT_MILESTONES.map((item) => (
+                <div key={item.amount} className="flex min-w-0 items-center gap-2">
+                  <span className="w-[52px] shrink-0 text-[11.5px] font-medium tabular-nums text-[#6B7684]">
+                    {formatManWon(item.amount)}
+                  </span>
+                  <Input
+                    value={milestoneLabels[String(item.amount)] ?? ""}
+                    onChange={(e) =>
+                      setMilestoneLabels((prev) => ({
+                        ...prev,
+                        [String(item.amount)]: e.target.value.slice(0, 30),
+                      }))
+                    }
+                    placeholder={item.label}
+                    className="h-9 min-w-0 flex-1 rounded-lg text-[12.5px]"
+                  />
+                </div>
+              ))}
+            </div>
+            <Button
               type="button"
-              onClick={() => {
-                onSave({ weekStartDay: idx });
-              }}
-              className={cn(
-                "rounded-xl py-2 text-[12px] font-medium",
-                dash.settings.weekStartDay === idx
-                  ? "bg-[#2DB87E] text-white"
-                  : "bg-white text-[#4E5968] dark:bg-[#171A21]",
-              )}
+              variant="outline"
+              className="mt-2.5 h-10 w-full rounded-xl"
+              onClick={() => onSaveMilestoneLabels(milestoneLabels)}
             >
-              {label}
-            </button>
-          ))}
+              도감 문구 저장
+            </Button>
+          </div>
         </div>
-      </Card>
-      <Card>
-        <div className="space-y-3">
-          <ToggleSwitch
-            label="금액 숨기기"
-            checked={dash.settings.hideAmounts}
-            onChange={(next) => onSave({ hideAmounts: next })}
-          />
-          <ToggleSwitch label="다크 모드" checked={dark} onChange={onDark} />
-          {isLedgerDesktop() ? (
+      </AccordionSection>
+
+      <AccordionSection
+        title="앱 · 백업"
+        summary={`응원 사진 ${photos.length}장 · ${dark ? "다크" : "라이트"}`}
+      >
+        <div className="space-y-2.5">
+          <div className="space-y-3 rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
             <ToggleSwitch
-              label="닫으면 트레이로"
-              checked={minimizeToTray}
-              onChange={(next) => {
-                setMinimizeToTray(next);
-                setMinimizeToTrayEnabled(next);
-                notifyDesktopMinimizeToTray(next);
-              }}
+              label="금액 숨기기"
+              checked={dash.settings.hideAmounts}
+              onChange={(next) => onSave({ hideAmounts: next })}
             />
-          ) : null}
+            <ToggleSwitch label="다크 모드" checked={dark} onChange={onDark} />
+            {isLedgerDesktop() ? (
+              <ToggleSwitch
+                label="닫으면 트레이로"
+                checked={minimizeToTray}
+                onChange={(next) => {
+                  setMinimizeToTray(next);
+                  setMinimizeToTrayEnabled(next);
+                  notifyDesktopMinimizeToTray(next);
+                }}
+              />
+            ) : null}
+          </div>
+
+          <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="text-[13px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
+                응원 사진
+              </p>
+              <span className="text-[11.5px] font-normal text-[#8B95A1]">
+                {photos.length}/{MAX_CHEER_PHOTOS}
+              </span>
+            </div>
+            <div className={photos.length > 0 ? "grid grid-cols-3 gap-2" : ""}>
+              {photos.map((photo) => (
+                <div
+                  key={photo.id}
+                  className="relative aspect-square overflow-hidden rounded-2xl bg-[#F7F8FA] dark:bg-[#1C212B]"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photo.dataUrl}
+                    alt="응원 사진"
+                    className="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label="사진 삭제"
+                    disabled={deletingPhotoId === photo.id}
+                    className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm disabled:opacity-40"
+                    onClick={() => void handlePhotoDelete(photo.id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              ))}
+              {photos.length < MAX_CHEER_PHOTOS ? (
+                <label
+                  className={cn(
+                    "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-[#D8DEE5] bg-[#F7F8FA] text-[11.5px] font-medium text-[#8B95A1] dark:border-[#2A303C] dark:bg-[#1C212B]",
+                    photos.length > 0 ? "aspect-square" : "w-full py-6",
+                    uploading && "pointer-events-none opacity-60",
+                  )}
+                >
+                  <ImagePlus className="size-5" />
+                  {uploading ? "추가 중" : "사진 추가"}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    disabled={uploading}
+                    onChange={(e) => void handlePhotoFile(e.target.files?.[0])}
+                  />
+                </label>
+              ) : null}
+            </div>
+          </div>
+
+          <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={onLogout}>
+            로그아웃
+          </Button>
         </div>
-      </Card>
-      <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={onLogout}>
-        로그아웃
-      </Button>
+      </AccordionSection>
     </div>
   );
 }
@@ -6732,6 +6714,13 @@ function CardSheet({
   const [billingDay, setBillingDay] = useState("");
   const [statement, setStatement] = useState("");
   const [includeExpectedBill, setIncludeExpectedBill] = useState(false);
+  const [paybackAmount, setPaybackAmount] = useState("");
+  const [paybackMonth, setPaybackMonth] = useState("");
+  const [paybackMemo, setPaybackMemo] = useState("");
+  const cardPaybacks = (dash.cardPaybacks ?? []).filter(
+    (item) => item.cardId === cardId,
+  );
+  const paybackParsed = parseWonInput(paybackAmount) ?? 0;
 
   useEffect(() => {
     if (!open) return;
@@ -6743,6 +6732,9 @@ function CardSheet({
     setBillingDay(current?.billingDay ? String(current.billingDay) : "");
     setStatement(formatWonInput(String(current?.statementAmount || "")));
     setIncludeExpectedBill(current?.includeExpectedBill ?? false);
+    setPaybackAmount("");
+    setPaybackMemo("");
+    setPaybackMonth(nextBillingMonthKey(dash.today, current?.billingDay ?? 0));
     // Reset when the sheet opens for a card, not on every dashboard refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, cardId]);
@@ -6753,10 +6745,42 @@ function CardSheet({
         {spend ? (
           <>
             <div className="rounded-3xl bg-[#F7F8FA] px-4 py-4 dark:bg-[#1C212B]">
-              <p className="text-[12px] font-normal text-[#8B95A1]">이번 달 사용</p>
-              <p className="mt-1 text-[28px] leading-none font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
-                {money(spend.spent, hide)}
-              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-normal text-[#8B95A1]">
+                    실제 사용
+                  </p>
+                  <p className="mt-1 truncate text-[19px] leading-none font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
+                    {money(spend.spent, hide)}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-normal text-[#8B95A1]">선결제</p>
+                  <p
+                    className={cn(
+                      "mt-1 truncate text-[19px] leading-none font-semibold tracking-tight tabular-nums",
+                      spend.prepaidThisMonth > 0
+                        ? "text-[#191F28] dark:text-[#F2F4F6]"
+                        : "text-[#B0B8C1] dark:text-[#6B7684]",
+                    )}
+                  >
+                    {money(spend.prepaidThisMonth, hide)}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-normal text-[#8B95A1]">
+                    결제일 납부액
+                  </p>
+                  <p className="mt-1 truncate text-[19px] leading-none font-semibold tracking-tight tabular-nums text-[#1F9D6A]">
+                    {money(spend.nextMonthExpected, hide)}
+                  </p>
+                </div>
+              </div>
+              {spend.paybackDeduction > 0 ? (
+                <p className="mt-2 text-[12px] font-medium tabular-nums text-[#1F9D6A]">
+                  모두의카드 페이백 차감 −{money(spend.paybackDeduction, hide)}
+                </p>
+              ) : null}
               {spend.expectedIncluded > 0 ? (
                 <p className="mt-1.5 text-[11.5px] font-normal text-[#8B95A1]">
                   결제 예정액 {money(spend.expectedIncluded, hide)} 포함
@@ -6768,6 +6792,9 @@ function CardSheet({
                   {spend.dueManual ? " · 직접 입력" : " · 지난달 사용"}
                   {spend.prepaidDeduction > 0
                     ? ` · 선결제 ${money(spend.prepaidDeduction, hide)} 차감`
+                    : ""}
+                  {spend.paybackDeduction > 0
+                    ? ` · 페이백 ${money(spend.paybackDeduction, hide)} 차감`
                     : ""}
                 </p>
               ) : null}
@@ -6793,6 +6820,96 @@ function CardSheet({
                 </div>
               ) : null}
             </div>
+            <Card className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold">
+                  <CreditCard className="size-4 shrink-0 text-[#1F9D6A]" />
+                  <span className="truncate">모두의카드 페이백</span>
+                </p>
+                <span className="shrink-0 truncate text-[11px] font-normal text-[#8B95A1]">
+                  대상 카드 · {card?.name ?? spend.name}
+                </span>
+              </div>
+              <p className="text-[11px] leading-4 text-[#8B95A1]">
+                후불교통카드 이용대금에서 환급받는 금액을 기록하면 그 정산 월의
+                결제일 납부액에서 차감돼요. 생활비·소비 통계에는 더하지 않아요.
+              </p>
+              {cardPaybacks.length > 0 ? (
+                <ul className="space-y-1">
+                  {cardPaybacks.map((payback) => (
+                    <li
+                      key={payback.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 dark:bg-[#171A21]"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12px] font-medium text-[#191F28] dark:text-[#F2F4F6]">
+                          {payback.memo || "모두의카드 페이백"} · {monthKeyLabel(payback.monthKey)}
+                        </span>
+                        <span className="block text-[10.5px] text-[#8B95A1]">
+                          정산일 {formatKoreanDateShort(payback.date)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[12px] font-semibold tabular-nums text-[#1F9D6A]">
+                        −{money(payback.amount, hide)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="페이백 삭제"
+                        className="shrink-0 text-[11px] font-medium text-[#8B95A1]"
+                        onClick={() => onAction({ action: "delete_card_payback", id: payback.id })}
+                      >
+                        삭제
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="페이백 금액">
+                  <WonInput
+                    value={paybackAmount}
+                    onChange={setPaybackAmount}
+                    placeholder="예: 30,000"
+                  />
+                </Field>
+                <Field label="정산 월">
+                  <Input
+                    type="month"
+                    value={paybackMonth}
+                    onChange={(e) => setPaybackMonth(e.target.value)}
+                    min="2000-01"
+                    max="2100-12"
+                    className="min-w-0 max-w-full"
+                  />
+                </Field>
+              </div>
+              <Input
+                value={paybackMemo}
+                onChange={(e) => setPaybackMemo(e.target.value.slice(0, 80))}
+                placeholder="메모 (예: 12월 교통비 페이백)"
+                maxLength={80}
+              />
+              <Button
+                type="button"
+                disabled={paybackParsed <= 0 || !paybackMonth}
+                className="h-10 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
+                onClick={() => {
+                  if (!cardId || cardId === "new" || paybackParsed <= 0) return;
+                  onAction({
+                    action: "add_card_payback",
+                    cardId,
+                    amount: paybackParsed,
+                    monthKey: paybackMonth,
+                    memo: paybackMemo.trim(),
+                    date: dash.today,
+                  });
+                  setPaybackAmount("");
+                  setPaybackMemo("");
+                }}
+              >
+                페이백 추가
+              </Button>
+            </Card>
             <TxList
               items={items}
               hide={hide}
@@ -7112,7 +7229,7 @@ function MoneySheet({
               investName,
               investAmount: parseManWonInput(invest) ?? 0,
               emergencyAmount: parseManWonInput(emergency) ?? 0,
-              payday: Number(payday) || 25,
+              payday: Number(payday) || 10,
               foodMonthLimit: parseManWonInput(foodMonth) ?? 0,
               emergencyMonths: Number(emergencyMonths) || 3,
               emergencySaved: parseManWonInput(emergencySaved) ?? 0,
@@ -7384,7 +7501,10 @@ function TxModal({
   const [installmentMonths, setInstallmentMonths] = useState(1);
   const [txDate, setTxDate] = useState(date);
   const [moreOpen, setMoreOpen] = useState(false);
-  const cats = dash.categories.filter((c) => c.kind === type);
+  const cats =
+    type === "expense"
+      ? selectableExpenseCategories(dash.categories)
+      : dash.categories.filter((c) => c.kind === "income");
   const activeCards = (dash.cards ?? []).filter((c) => c.active);
   const parsedAmount = parseWonInput(amount) ?? 0;
 
@@ -7451,7 +7571,7 @@ function TxModal({
   return (
     <AnimatedModal open={open} onClose={onClose} ariaLabel={editing ? "기록 수정" : "기록 추가"}>
       <ModalShell title={editing ? "기록 수정" : "기록 추가"} onClose={onClose}>
-        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
+        <div className="grid min-w-0 max-w-full grid-cols-2 gap-1 rounded-2xl bg-[#F2F4F6] p-1 dark:bg-[#1C212B]">
           {(
             [
               { id: "expense" as const, label: "지출" },
@@ -7480,12 +7600,14 @@ function TxModal({
             type="date"
             value={txDate}
             onChange={(e) => setTxDate(e.target.value)}
+            aria-label="날짜"
+            className="min-w-0 max-w-full"
           />
         ) : null}
         <WonInput value={amount} onChange={setAmount} placeholder="금액" />
         <QuickAmountButtons amount={amount} onAdd={setAmount} />
         {type === "expense" && !editing ? (
-          <div className="rounded-2xl bg-[#F7F8FA] px-4 py-3 dark:bg-[#1C212B]">
+          <div className="min-w-0 max-w-full rounded-2xl bg-[#F7F8FA] px-4 py-3 dark:bg-[#1C212B]">
             <ToggleSwitch
               label="리셀 매입"
               checked={resellBuy}
@@ -7497,7 +7619,7 @@ function TxModal({
           </div>
         ) : null}
         {!(type === "expense" && resellBuy && !editing) ? (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
           {cats.map((c) => (
             <button
               key={c.id}
@@ -7530,7 +7652,7 @@ function TxModal({
         {moreOpen ? (
           <>
             {type === "expense" && activeCards.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => setCardId("")}
@@ -7697,7 +7819,7 @@ function BuyModal({
 }) {
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const expenseCats = dash.categories.filter((c) => c.kind === "expense");
+  const expenseCats = selectableExpenseCategories(dash.categories);
 
   useEffect(() => {
     if (!open) return;

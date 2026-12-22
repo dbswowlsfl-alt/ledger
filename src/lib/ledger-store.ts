@@ -41,6 +41,7 @@ import {
   type BudgetAllocationBucket,
   type BudgetPlan,
   type CardAccount,
+  type CardPayback,
   type CardSpend,
   type Category,
   type CategorySpend,
@@ -371,6 +372,17 @@ type CardRow = {
   active: boolean | string;
 };
 
+type CardPaybackRow = {
+  id: string;
+  card_id: string;
+  card_name: string | null;
+  amount: number | string;
+  month_key: string;
+  date: string;
+  memo: string;
+  created_at: string | Date;
+};
+
 type CardBillingRow = {
   card_id: string;
   date: string;
@@ -510,7 +522,7 @@ function mapSettings(row: SettingsRow | undefined): UserSettings {
   return {
     monthStartDay: clampMonthStartDay(asInt(row?.month_start_day, 1)),
     weekStartDay: clampWeekStartDay(asInt(row?.week_start_day, 1)),
-    payday: clampMonthStartDay(asInt(row?.payday, 25)),
+    payday: clampMonthStartDay(asInt(row?.payday, 10)),
     salaryAmount: Math.max(0, asInt(row?.salary_amount, 0)),
     savingsAmount: Math.max(0, asInt(row?.savings_amount, 0)),
     emergencyAmount: Math.max(0, asInt(row?.emergency_amount, 0)),
@@ -1217,6 +1229,65 @@ async function loadResellItems(userId: string): Promise<ResellItem[]> {
   return rows.map(mapResell);
 }
 
+// 013에 additive로 추가된 card_paybacks는 이전에 013이 이미 적용된 DB(미리보기 등)에서도
+// 누락되지 않도록 프로세스당 1회 create if not exists 로 보장한다 (기존 데이터 변경 없음).
+let cardPaybackSchemaReady: Promise<void> | undefined;
+async function ensureCardPaybackSchema(): Promise<void> {
+  cardPaybackSchemaReady ??= (async () => {
+    await sql(
+      `create table if not exists card_paybacks (
+         id uuid primary key,
+         user_id uuid not null references accounts(id) on delete cascade,
+         card_id uuid not null references cards(id) on delete cascade,
+         amount integer not null,
+         month_key text not null,
+         date text not null,
+         memo text not null default '',
+         created_at timestamptz not null default now(),
+         constraint card_paybacks_amount_chk check (amount > 0 and amount <= 1000000000),
+         constraint card_paybacks_month_chk check (month_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+         constraint card_paybacks_date_chk check (date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+         constraint card_paybacks_memo_len_chk check (char_length(memo) <= 80)
+       )`,
+    );
+    await sql(
+      `create index if not exists card_paybacks_user_card_idx
+         on card_paybacks (user_id, card_id, month_key)`,
+    );
+  })().catch((error: unknown) => {
+    cardPaybackSchemaReady = undefined;
+    throw error;
+  });
+  await cardPaybackSchemaReady;
+}
+
+function mapCardPayback(row: CardPaybackRow): CardPayback {
+  return {
+    id: row.id,
+    cardId: row.card_id,
+    cardName: (row.card_name ?? "").trim(),
+    amount: Math.max(0, asInt(row.amount, 0)),
+    monthKey: row.month_key.slice(0, 7),
+    date: row.date.slice(0, 10),
+    memo: row.memo ?? "",
+    createdAt: isoFromDb(row.created_at),
+  };
+}
+
+async function loadCardPaybacks(userId: string): Promise<CardPayback[]> {
+  await ensureCardPaybackSchema();
+  const rows = await sql<CardPaybackRow>(
+    `select p.id::text, p.card_id::text, c.name as card_name, p.amount, p.month_key,
+            p.date, p.memo, p.created_at
+       from card_paybacks p
+       left join cards c on c.id = p.card_id
+      where p.user_id = $1::uuid
+      order by p.month_key desc, p.date desc, p.created_at desc`,
+    [userId],
+  );
+  return rows.map(mapCardPayback);
+}
+
 async function loadSplitSideIncomeIds(userId: string): Promise<string[]> {
   const rows = await sql<{ source_id: string }>(
     `select distinct source_id::text as source_id
@@ -1343,10 +1414,19 @@ function spendByCard(
   prevMonthKey: string,
   today: string,
   monthEnd: string,
+  paybacks: CardPayback[] = [],
 ): CardSpend[] {
   return cards
     .filter((card) => card.active)
     .map((card) => {
+      // 결제일이 있으면 그 결제일이 속한 달(정산 월)의 페이백만 차감한다.
+      // (페이백은 거래가 아니라 카드값 차감 전용 원장이므로 생활비·소비 통계엔 넣지 않는다.)
+      const dueDate =
+        card.billingDay > 0 ? nextBillingDate(today, card.billingDay) : "";
+      const paybackMonthKey = dueDate ? dueDate.slice(0, 7) : today.slice(0, 7);
+      const paybackAmount = paybacks
+        .filter((p) => p.cardId === card.id && p.monthKey === paybackMonthKey)
+        .reduce((sum, p) => sum + p.amount, 0);
       // 리셀 매입(resellBuy)은 생활비·예산에서는 빠지지만 카드 사용액·실적에는 그대로 센다.
       const cardMonthItems = monthItems.filter(
         (t) =>
@@ -1363,6 +1443,7 @@ function spendByCard(
         monthItems: cardMonthItems,
         billingItems: cardBillingItems,
         billingMonthKey: prevMonthKey,
+        paybackAmount,
       });
       const spent = bill.spent;
       const remaining = card.monthLimit > 0 ? card.monthLimit - spent : 0;
@@ -1373,8 +1454,6 @@ function spendByCard(
         card.performanceTarget > 0 ? spent / card.performanceTarget : 0;
       const dueManual = bill.manualDue;
       const dueAmount = bill.dueAmount;
-      const dueDate =
-        card.billingDay > 0 ? nextBillingDate(today, card.billingDay) : "";
       const performanceDaysLeft = Math.max(1, daysInclusive(today, monthEnd));
       const performanceDailyNeed =
         card.performanceTarget > 0 && spent < card.performanceTarget
@@ -1398,8 +1477,13 @@ function spendByCard(
         computedDue: bill.computedDue,
         prepaidThisMonth: bill.prepaidThisMonth,
         prepaidDeduction: bill.prepaidDeduction,
+        // 정산 월에 기록된 모두의카드 페이백 합계 (결제일 납부액 공식에 그대로 차감)
+        paybackDeduction: paybackAmount,
         expectedIncluded: bill.expectedIncluded,
-        nextMonthExpected: Math.max(0, spent - bill.prepaidThisMonth),
+        nextMonthExpected: Math.max(
+          0,
+          spent - bill.prepaidThisMonth - paybackAmount,
+        ),
         spent,
         remaining,
         ratio,
@@ -1508,6 +1592,7 @@ export async function getDashboard(
     budgetAllocationData,
     splitSideIncomeIds,
     resellItems,
+    cardPaybacks,
   ] = await Promise.all([
     loadTransactions(userId, rangeStart, rangeEnd),
     loadSubscriptions(userId, todayKeyKst()),
@@ -1527,6 +1612,7 @@ export async function getDashboard(
     loadBudgetAllocations(userId, month.start),
     loadSplitSideIncomeIds(userId),
     loadResellItems(userId),
+    loadCardPaybacks(userId),
   ]);
 
   const inRange = (t: Transaction, start: string, end: string) =>
@@ -1566,6 +1652,7 @@ export async function getDashboard(
     prevMonthKey,
     today,
     month.end,
+    cardPaybacks,
   );
   const cardMonthTotal = cardSpend.reduce((s, card) => s + card.spent, 0);
   const expectedBillIncluded = cardSpend.reduce(
@@ -1932,6 +2019,7 @@ export async function getDashboard(
     fixedCosts,
     cards,
     cardSpend,
+    cardPaybacks,
     cardMonthTotal,
     unassignedCardSpend,
     resists,
@@ -3448,7 +3536,8 @@ export async function addResellBuy(
 
 /**
  * 리셀 판매 정산: net_profit = saleAmount - cost_amount.
- * - 순수익 > 0: 순수익만 '부업' 수입으로 기록. autoSplit이면 순수익만 50/30/20 자동 분배.
+ * - 순수익 > 0: 순수익만 '부업' 수입으로 기록. autoSplit은 기본 false이며,
+ *   기존 호출 호환을 위해 true를 명시로 보낸 경우에만 자동 분배한다.
  * - 손익 = 0: 수입·지출 기록 없이 sold로 마감.
  * - 손실 < 0: '리셀 손실' 지출로 표시(생활비 예산에서는 제외).
  */
@@ -3468,7 +3557,7 @@ export async function settleResellSale(
   if (!id || !UUID_RE.test(id)) throw new Error("리셀 항목을 찾을 수 없습니다.");
   const soldAt = parseLocalDate(input.soldAt ?? input.date);
   const saleAmount = clampAmount(input.saleAmount, true);
-  const autoSplit = asBool(input.autoSplit);
+  const autoSplit = input.autoSplit === undefined ? false : asBool(input.autoSplit);
   await ensureResellSchema();
 
   await withTransaction(async (tx) => {
@@ -3918,6 +4007,65 @@ export async function saveSavingsLog(
       emergencyDone: emergencyAmount > 0 ? true : undefined,
     });
   }
+}
+
+/**
+ * 모두의카드 후불교통 페이백 차감 기록.
+ * 수입/지출 거래가 아니라 결제일 납부액에서만 빠지는 전용 원장이라
+ * 생활비 예산·소비 통계는 건드리지 않는다.
+ */
+export async function addCardPayback(
+  sub: string,
+  input: {
+    cardId?: unknown;
+    amount?: unknown;
+    monthKey?: unknown;
+    date?: unknown;
+    memo?: unknown;
+  },
+): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  await ensureCardPaybackSchema();
+  const cardId = typeof input.cardId === "string" ? input.cardId.trim() : "";
+  if (!cardId || !UUID_RE.test(cardId)) throw new Error("카드를 선택해 주세요.");
+  const owned = await sql<{ id: string }>(
+    `select id::text from cards
+      where user_id = $1::uuid and id = $2::uuid
+      limit 1`,
+    [userId, cardId],
+  );
+  if (!owned[0]) throw new Error("카드를 선택해 주세요.");
+  const amount = clampAmount(input.amount);
+  const rawMonth = typeof input.monthKey === "string" ? input.monthKey.trim() : "";
+  if (rawMonth && !isValidMonthKey(rawMonth)) {
+    throw new Error("정산 월은 YYYY-MM 형식으로 입력해 주세요.");
+  }
+  const monthKey = rawMonth || todayKeyKst().slice(0, 7);
+  const date = parseLocalDate(input.date);
+  const memo = clampMemo(input.memo);
+  await sql(
+    `insert into card_paybacks (id, user_id, card_id, amount, month_key, date, memo)
+     values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7)`,
+    [randomUUID(), userId, cardId, amount, monthKey, date, memo],
+  );
+}
+
+export async function deleteCardPayback(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  if (!id || !UUID_RE.test(id)) throw new Error("페이백 내역을 찾을 수 없습니다.");
+  await ensureCardPaybackSchema();
+  const rows = await sql<{ id: string }>(
+    `select id::text from card_paybacks
+      where user_id = $1::uuid and id = $2::uuid
+      limit 1`,
+    [userId, id],
+  );
+  if (!rows[0]) throw new Error("페이백 내역을 찾을 수 없습니다.");
+  await sql(
+    `delete from card_paybacks where user_id = $1::uuid and id = $2::uuid`,
+    [userId, id],
+  );
 }
 
 export async function addCard(
