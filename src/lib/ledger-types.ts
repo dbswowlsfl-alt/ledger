@@ -28,6 +28,7 @@ export type Transaction = {
   foodBucket: FoodBucket | null;
   memo: string;
   isReward: boolean;
+  excludedFromBudget: boolean;
   cardId: string | null;
   cardName: string | null;
 };
@@ -145,6 +146,7 @@ export type UserSettings = {
   emergencySaved: number;
   existingSavingsAmount: number;
   existingSavingsNote: string;
+  budgetStartMonth: string;
 };
 
 export type CategorySpend = {
@@ -175,11 +177,14 @@ export type Dashboard = {
   monthEnd: string;
   monthLabel: string;
   periodKey: string;
+  budgetStartMonth: string;
+  budgetActive: boolean;
   settings: UserSettings;
   categories: Category[];
   todayExpense: number;
   todayFood: number;
   weekExpense: number;
+  weekProjectedExpense: number;
   weekFood: number;
   weekReward: number;
   weekResist: number;
@@ -218,6 +223,8 @@ export type Dashboard = {
   emergencyTarget: number;
   emergencyRemaining: number;
   paydayDate: string;
+  paydayAdjusted: boolean;
+  paydayNominalDate: string;
   daysUntilPayday: number;
   paydayCheck: PaydayCheck;
   savingsLogs: SavingsLog[];
@@ -244,6 +251,7 @@ export type Dashboard = {
     income: number;
     overLimit: boolean;
     payday: boolean;
+    paydayAdjusted: boolean;
     cardDue: boolean;
     bill: boolean;
   }>;
