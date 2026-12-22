@@ -58,6 +58,8 @@ import {
   type LimitStatus,
   type NetWorthPoint,
   type PaydayCheck,
+  type PresetSuggestion,
+  type QuickPreset,
   type ResellItem,
   type ResistLog,
   type ResistSummary,
@@ -75,6 +77,7 @@ import {
   MAX_CHEER_PHOTO_DATA_URL_LENGTH,
   MAX_CHEER_PHOTOS,
 } from "@/lib/recap";
+import { normalizePresetText } from "@/lib/chosung";
 import {
   addDaysKey,
   budgetMonthRange,
@@ -150,6 +153,12 @@ function clampMemo(raw: unknown): string {
   const memo = typeof raw === "string" ? raw.trim() : "";
   if (memo.length > 80) throw new Error("메모는 80자까지 입력할 수 있습니다.");
   return memo;
+}
+
+function clampItem(raw: unknown): string {
+  const item = typeof raw === "string" ? raw.trim() : "";
+  if (item.length > 80) throw new Error("품목은 80자까지 입력할 수 있습니다.");
+  return item;
 }
 
 function clampName(raw: unknown, max: number, label: string): string {
@@ -331,6 +340,7 @@ type TxRow = {
   food_group: string | null;
   food_bucket: string | null;
   memo: string;
+  item?: string | null;
   is_reward: boolean | string;
   excluded_from_budget: boolean | string;
   card_id: string | null;
@@ -340,6 +350,20 @@ type TxRow = {
   prepaid_at: string | Date | null;
   installment_months: number | string;
   resell_buy?: boolean | string | null;
+};
+
+type QuickPresetRow = {
+  id: string;
+  kind: string;
+  amount: number | string;
+  category_id: string;
+  category_name: string;
+  category_color: string;
+  card_id: string | null;
+  card_name: string | null;
+  memo: string;
+  item: string;
+  created_at: string | Date;
 };
 
 type ResellRow = {
@@ -594,6 +618,7 @@ function mapTx(row: TxRow): Transaction {
               : null,
           ),
     memo: row.memo ?? "",
+    item: (row.item ?? "").trim(),
     isReward: asBool(row.is_reward),
     excludedFromBudget: asBool(row.excluded_from_budget),
     cardId: row.card_id,
@@ -986,7 +1011,7 @@ async function loadTransactions(
   const rows = await sql<TxRow>(
     `select t.id::text, t.date, t.type, t.amount, t.category_id::text,
             c.name as category_name, c.color as category_color, c.food_group, c.food_bucket,
-            t.memo, t.is_reward, t.excluded_from_budget, t.card_id::text, cards.name as card_name,
+            t.memo, t.item, t.is_reward, t.excluded_from_budget, t.card_id::text, cards.name as card_name,
             t.prepaid, t.prepaid_source, t.prepaid_at, t.installment_months,
             exists (select 1 from resell_items r where r.cost_tx_id = t.id) as resell_buy
        from transactions t
@@ -1261,6 +1286,90 @@ async function ensureCardPaybackSchema(): Promise<void> {
   await cardPaybackSchemaReady;
 }
 
+// 014에 additive로 추가된 transactions.item / quick_presets는 이전에 014가 적용된 DB에서도
+// 누락되지 않도록 프로세스당 1회 create/alter if not exists 로 보장한다 (기존 데이터 변경 없음).
+let itemPresetSchemaReady: Promise<void> | undefined;
+async function ensureItemPresetSchema(): Promise<void> {
+  itemPresetSchemaReady ??= (async () => {
+    await sql(`alter table transactions add column if not exists item text`);
+    await sql(
+      `create table if not exists quick_presets (
+         id uuid primary key,
+         user_id uuid not null references accounts(id) on delete cascade,
+         kind text not null,
+         amount integer not null,
+         category_id uuid not null references categories(id) on delete cascade,
+         card_id uuid references cards(id) on delete set null,
+         memo text not null default '',
+         item text not null default '',
+         created_at timestamptz not null default now(),
+         constraint quick_presets_kind_chk check (kind in ('expense', 'income')),
+         constraint quick_presets_amount_chk check (amount > 0 and amount <= 1000000000),
+         constraint quick_presets_memo_len_chk check (char_length(memo) <= 80),
+         constraint quick_presets_item_len_chk check (char_length(item) <= 80)
+       )`,
+    );
+    await sql(
+      `create index if not exists quick_presets_user_created_idx
+         on quick_presets (user_id, created_at desc)`,
+    );
+  })().catch((error: unknown) => {
+    itemPresetSchemaReady = undefined;
+    throw error;
+  });
+  await itemPresetSchemaReady;
+}
+
+function mapQuickPreset(row: QuickPresetRow): QuickPreset {
+  return {
+    id: row.id,
+    kind: row.kind === "income" ? "income" : "expense",
+    amount: Math.max(0, asInt(row.amount, 0)),
+    categoryId: row.category_id,
+    categoryName: row.category_name,
+    categoryColor: row.category_color,
+    cardId: row.card_id,
+    cardName: row.card_name,
+    memo: (row.memo ?? "").trim(),
+    item: (row.item ?? "").trim(),
+    createdAt: isoFromDb(row.created_at),
+  };
+}
+
+async function loadQuickPresets(userId: string): Promise<QuickPreset[]> {
+  await ensureItemPresetSchema();
+  const rows = await sql<QuickPresetRow>(
+    `select p.id::text, p.kind, p.amount, p.category_id::text, c.name as category_name,
+            c.color as category_color, p.card_id::text, cards.name as card_name,
+            p.memo, p.item, p.created_at
+       from quick_presets p
+       join categories c on c.id = p.category_id
+       left join cards on cards.id = p.card_id
+      where p.user_id = $1::uuid
+      order by p.created_at desc`,
+    [userId],
+  );
+  return rows.map(mapQuickPreset);
+}
+
+async function loadQuickPresetById(
+  userId: string,
+  id: string,
+): Promise<QuickPreset | null> {
+  const rows = await sql<QuickPresetRow>(
+    `select p.id::text, p.kind, p.amount, p.category_id::text, c.name as category_name,
+            c.color as category_color, p.card_id::text, cards.name as card_name,
+            p.memo, p.item, p.created_at
+       from quick_presets p
+       join categories c on c.id = p.category_id
+       left join cards on cards.id = p.card_id
+      where p.user_id = $1::uuid and p.id = $2::uuid
+      limit 1`,
+    [userId, id],
+  );
+  return rows[0] ? mapQuickPreset(rows[0]) : null;
+}
+
 function mapCardPayback(row: CardPaybackRow): CardPayback {
   return {
     id: row.id,
@@ -1533,6 +1642,7 @@ export async function getDashboard(
 ): Promise<Dashboard> {
   const userId = userIdFromSub(sub);
   await ensureUserDefaults(userId);
+  await ensureItemPresetSchema();
   const today = dateKey && isDateKey(dateKey) ? dateKey : todayKeyKst();
   const settings = await loadSettings(userId);
   const categories = await loadCategories(userId);
@@ -1593,6 +1703,7 @@ export async function getDashboard(
     splitSideIncomeIds,
     resellItems,
     cardPaybacks,
+    quickPresets,
   ] = await Promise.all([
     loadTransactions(userId, rangeStart, rangeEnd),
     loadSubscriptions(userId, todayKeyKst()),
@@ -1613,6 +1724,7 @@ export async function getDashboard(
     loadSplitSideIncomeIds(userId),
     loadResellItems(userId),
     loadCardPaybacks(userId),
+    loadQuickPresets(userId),
   ]);
 
   const inRange = (t: Transaction, start: string, end: string) =>
@@ -2035,6 +2147,7 @@ export async function getDashboard(
     netWorthHistory,
     splitSideIncomeIds,
     resellItems,
+    quickPresets,
     cheerPhotos,
     todayRecap,
     calendarDays,
@@ -2068,6 +2181,7 @@ export async function addTransaction(
     categoryId?: string;
     cardId?: unknown;
     memo?: unknown;
+    item?: unknown;
     isReward?: unknown;
     excludedFromBudget?: unknown;
     prepaid?: unknown;
@@ -2077,6 +2191,7 @@ export async function addTransaction(
 ): Promise<Transaction> {
   const userId = userIdFromSub(sub);
   await ensureUserDefaults(userId);
+  await ensureItemPresetSchema();
   const date = typeof input.date === "string" && isDateKey(input.date)
     ? input.date
     : todayKeyKst();
@@ -2084,6 +2199,7 @@ export async function addTransaction(
   const amount = clampAmount(input.amount);
   const categoryId = typeof input.categoryId === "string" ? input.categoryId : "";
   const memo = clampMemo(input.memo);
+  const item = clampItem(input.item);
   const isReward = type === "expense" && asBool(input.isReward);
   const excludedFromBudget = asBool(input.excludedFromBudget);
   const prepaid = type === "expense" && asBool(input.prepaid);
@@ -2099,8 +2215,9 @@ export async function addTransaction(
     `select id::text from transactions
       where user_id = $1::uuid and date = $2 and type = $3
         and amount = $4 and category_id = $5::uuid and memo = $6
-        and card_id is not distinct from $7::uuid
-        and excluded_from_budget = $8
+        and coalesce(item, '') = $7
+        and card_id is not distinct from $8::uuid
+        and excluded_from_budget = $9
       limit 1`,
     [
       userId,
@@ -2109,6 +2226,7 @@ export async function addTransaction(
       amount,
       category.id,
       memo,
+      item,
       card?.id ?? null,
       excludedFromBudget,
     ],
@@ -2118,9 +2236,9 @@ export async function addTransaction(
   const id = randomUUID();
   await sql(
     `insert into transactions
-       (id, user_id, date, type, amount, category_id, memo, is_reward, card_id, excluded_from_budget,
+       (id, user_id, date, type, amount, category_id, memo, item, is_reward, card_id, excluded_from_budget,
         prepaid, prepaid_source, prepaid_at, installment_months)
-     values ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, $8, $9::uuid, $10, $11, $12, $13, $14)`,
+     values ($1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7, $8, $9, $10::uuid, $11, $12, $13, $14, $15)`,
     [
       id,
       userId,
@@ -2129,6 +2247,7 @@ export async function addTransaction(
       amount,
       category.id,
       memo,
+      item,
       isReward,
       card?.id ?? null,
       excludedFromBudget,
@@ -2149,6 +2268,7 @@ export async function addTransaction(
     foodGroup: category.foodGroup,
     foodBucket: category.foodBucket,
     memo,
+    item,
     isReward,
     excludedFromBudget,
     cardId: card?.id ?? null,
@@ -2192,6 +2312,7 @@ export async function updateTransaction(
     categoryId?: string;
     cardId?: unknown;
     memo?: unknown;
+    item?: unknown;
     isReward?: unknown;
     excludedFromBudget?: unknown;
     prepaid?: unknown;
@@ -2202,14 +2323,16 @@ export async function updateTransaction(
   const userId = userIdFromSub(sub);
   const id = typeof input.id === "string" ? input.id : "";
   if (!id) throw new Error("내역을 선택해 주세요.");
+  await ensureItemPresetSchema();
   const existing = await sql<{
     id: string;
+    item: string | null;
     prepaid: boolean | string;
     prepaid_source: string;
     prepaid_at: string | Date | null;
     installment_months: number | string;
   }>(
-    `select id::text, prepaid, prepaid_source, prepaid_at, installment_months
+    `select id::text, item, prepaid, prepaid_source, prepaid_at, installment_months
        from transactions
       where user_id = $1::uuid and id = $2::uuid
       limit 1`,
@@ -2236,6 +2359,8 @@ export async function updateTransaction(
   const amount = clampAmount(input.amount);
   const categoryId = typeof input.categoryId === "string" ? input.categoryId : "";
   const memo = clampMemo(input.memo);
+  const item =
+    input.item === undefined ? clampItem(prev.item) : clampItem(input.item);
   const isReward = type === "expense" && asBool(input.isReward);
   const excludedFromBudget = asBool(input.excludedFromBudget);
   const prepaid =
@@ -2269,9 +2394,10 @@ export async function updateTransaction(
     `select id::text from transactions
       where user_id = $1::uuid and date = $2 and type = $3
         and amount = $4 and category_id = $5::uuid and memo = $6
-        and card_id is not distinct from $7::uuid
-        and excluded_from_budget = $8
-        and id <> $9::uuid
+        and coalesce(item, '') = $7
+        and card_id is not distinct from $8::uuid
+        and excluded_from_budget = $9
+        and id <> $10::uuid
       limit 1`,
     [
       userId,
@@ -2280,6 +2406,7 @@ export async function updateTransaction(
       amount,
       category.id,
       memo,
+      item,
       card?.id ?? null,
       excludedFromBudget,
       id,
@@ -2289,9 +2416,9 @@ export async function updateTransaction(
   await sql(
     `update transactions
         set date = $3, type = $4, amount = $5, category_id = $6::uuid,
-            memo = $7, is_reward = $8, card_id = $9::uuid,
-            excluded_from_budget = $10, prepaid = $11, prepaid_source = $12,
-            prepaid_at = $13, installment_months = $14
+            memo = $7, item = $8, is_reward = $9, card_id = $10::uuid,
+            excluded_from_budget = $11, prepaid = $12, prepaid_source = $13,
+            prepaid_at = $14, installment_months = $15
       where user_id = $1::uuid and id = $2::uuid`,
     [
       userId,
@@ -2301,6 +2428,7 @@ export async function updateTransaction(
       amount,
       category.id,
       memo,
+      item,
       isReward,
       card?.id ?? null,
       excludedFromBudget,
@@ -2411,6 +2539,117 @@ export async function deleteTransaction(sub: string, id: string): Promise<void> 
     [userId, id],
   );
   if (!rows[0]) throw new Error("내역을 찾을 수 없습니다.");
+}
+
+export async function addQuickPreset(
+  sub: string,
+  input: {
+    kind?: unknown;
+    amount?: unknown;
+    categoryId?: unknown;
+    cardId?: unknown;
+    memo?: unknown;
+    item?: unknown;
+  },
+): Promise<QuickPreset> {
+  const userId = userIdFromSub(sub);
+  await ensureUserDefaults(userId);
+  await ensureItemPresetSchema();
+  const kind: TxType = input.kind === "income" ? "income" : "expense";
+  const amount = clampAmount(input.amount);
+  const categoryId = typeof input.categoryId === "string" ? input.categoryId : "";
+  const category = await requireCategory(userId, categoryId, kind);
+  const card = kind === "expense" ? await requireCard(userId, input.cardId) : null;
+  const memo = clampMemo(input.memo);
+  const item = clampItem(input.item);
+  if (!memo) throw new Error("사용처를 입력해 주세요.");
+  const key = normalizePresetText(memo);
+  const existingRows = await sql<{ id: string; memo: string }>(
+    `select id::text, memo from quick_presets
+      where user_id = $1::uuid and kind = $2 and amount = $3`,
+    [userId, kind, amount],
+  );
+  const dup = existingRows.find(
+    (row) => normalizePresetText(row.memo ?? "") === key,
+  );
+  if (dup) {
+    const existing = await loadQuickPresetById(userId, dup.id);
+    if (existing) return existing;
+  }
+  const id = randomUUID();
+  await sql(
+    `insert into quick_presets
+       (id, user_id, kind, amount, category_id, card_id, memo, item)
+     values ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid, $7, $8)`,
+    [id, userId, kind, amount, category.id, card?.id ?? null, memo, item],
+  );
+  const created = await loadQuickPresetById(userId, id);
+  if (!created) throw new Error("자주 쓰는 내역을 저장하지 못했습니다.");
+  return created;
+}
+
+export async function deleteQuickPreset(sub: string, id: string): Promise<void> {
+  const userId = userIdFromSub(sub);
+  await ensureItemPresetSchema();
+  if (!id || !UUID_RE.test(id)) {
+    throw new Error("자주 쓰는 내역을 찾을 수 없습니다.");
+  }
+  const rows = await sql<{ id: string }>(
+    `delete from quick_presets
+      where user_id = $1::uuid and id = $2::uuid
+      returning id::text`,
+    [userId, id],
+  );
+  if (!rows[0]) throw new Error("자주 쓰는 내역을 찾을 수 없습니다.");
+}
+
+/**
+ * 방금 저장한 거래가 같은 kind+amount+정규화 memo(공백/대소문자 무시)로
+ * 기존 거래를 포함해 2회 이상이고 아직 quick_presets에 없으면 등록을 제안한다.
+ */
+export async function findPresetSuggestion(
+  sub: string,
+  input: {
+    kind: TxType;
+    amount: number;
+    memo: string;
+    item: string;
+    categoryId: string;
+    cardId: string | null;
+  },
+): Promise<PresetSuggestion | null> {
+  const userId = userIdFromSub(sub);
+  const key = normalizePresetText(input.memo);
+  if (!key) return null;
+  await ensureItemPresetSchema();
+  const txRows = await sql<{ memo: string }>(
+    `select memo from transactions
+      where user_id = $1::uuid and type = $2 and amount = $3`,
+    [userId, input.kind, input.amount],
+  );
+  const count = txRows.filter(
+    (row) => normalizePresetText(row.memo ?? "") === key,
+  ).length;
+  if (count < 2) return null;
+  const presetRows = await sql<{ memo: string }>(
+    `select memo from quick_presets
+      where user_id = $1::uuid and kind = $2 and amount = $3`,
+    [userId, input.kind, input.amount],
+  );
+  if (
+    presetRows.some((row) => normalizePresetText(row.memo ?? "") === key)
+  ) {
+    return null;
+  }
+  return {
+    kind: input.kind,
+    amount: input.amount,
+    categoryId: input.categoryId,
+    cardId: input.cardId,
+    memo: input.memo,
+    item: input.item,
+    count,
+  };
 }
 
 export async function updateSettings(

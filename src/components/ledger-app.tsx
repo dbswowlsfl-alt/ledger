@@ -79,6 +79,7 @@ import {
 import {
   CATEGORY_BADGE,
   FOOD_BUCKET_LABEL,
+  HIDDEN_EXPENSE_CATEGORY_NAMES,
   RESELL_LOSS_CATEGORY_NAME,
   SALARY_CATEGORY_NAME,
   SIDE_INCOME_CATEGORY_NAME,
@@ -91,12 +92,20 @@ import {
   type DebtSummary,
   type FoodBucket,
   type NetWorthPoint,
+  type PresetSuggestion,
+  type QuickPreset,
   type ResellItem,
   type ResistSummary,
   type SavingsGoal,
   type SavingsJar,
   type Transaction,
+  type TxType,
 } from "@/lib/ledger-types";
+import {
+  buildMerchantCandidates,
+  normalizePresetText,
+  suggestMerchants,
+} from "@/lib/chosung";
 import { debtMilestoneMessage, extraRepaymentMonthsSaved } from "@/lib/debt";
 import { DEFAULT_MILESTONES, mergeMilestones } from "@/lib/milestone";
 import { netWorthBounds } from "@/lib/net-worth";
@@ -120,7 +129,10 @@ import {
 import { cn } from "@/lib/utils";
 
 type Tab = "today" | "calendar" | "stats" | "settings";
-type PostResult = Dashboard & { createdId?: string };
+type PostResult = Dashboard & {
+  createdId?: string;
+  presetSuggestion?: PresetSuggestion | null;
+};
 type ToastState = { key: number; message: string; undoId?: string };
 type PinkCelebrationState = {
   key: number;
@@ -254,10 +266,29 @@ function nextBillingMonthKey(today: string, billingDay: number): string {
   return `${nextYear}-${String(nextMonth).padStart(2, "0")}`;
 }
 
+/** 새 지출 입력 목록: 리셀 손실·쿠팡은 숨긴다. 저장된 기존 거래 조회·통계는 그대로 유지된다. */
 function selectableExpenseCategories(categories: Category[]): Category[] {
-  return categories.filter(
-    (c) => c.kind === "expense" && c.name !== RESELL_LOSS_CATEGORY_NAME,
-  );
+  const hidden = new Set<string>([
+    RESELL_LOSS_CATEGORY_NAME,
+    ...HIDDEN_EXPENSE_CATEGORY_NAMES,
+  ]);
+  return categories.filter((c) => c.kind === "expense" && !hidden.has(c.name));
+}
+
+/** 목록·달력·리캡 공통 표시: 사용처 · 품목 (한쪽만 있으면 그것만, 없으면 카테고리명). */
+function txTitle(tx: {
+  memo: string;
+  item?: string | null;
+  categoryName: string;
+}): string {
+  const memo = (tx.memo ?? "").trim();
+  const item = (tx.item ?? "").trim();
+  if (memo && item) return `${memo} · ${item}`;
+  return memo || item || tx.categoryName;
+}
+
+function txAmountLabel(amount: number, hide: boolean): string {
+  return hide ? "••••" : formatWon(amount);
 }
 
 async function fetchDashboard(date: string): Promise<Dashboard> {
@@ -314,6 +345,7 @@ export function LedgerApp() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [authed, setAuthed] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [presetSuggestion, setPresetSuggestion] = useState<PresetSuggestion | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
   const [pink, setPink] = useState<PinkCelebrationState | null>(null);
 
@@ -413,6 +445,35 @@ export function LedgerApp() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function quickAddWithSuggestion(
+    body: Record<string, unknown>,
+  ): Promise<PostResult | null> {
+    const next = await run(() => postLedger(body, viewDate ?? todayKeyKst()));
+    if (next?.presetSuggestion) setPresetSuggestion(next.presetSuggestion);
+    return next;
+  }
+
+  async function registerPresetSuggestion() {
+    const suggestion = presetSuggestion;
+    if (!suggestion) return;
+    setPresetSuggestion(null);
+    const next = await run(() =>
+      postLedger(
+        {
+          action: "add_quick_preset",
+          kind: suggestion.kind,
+          amount: suggestion.amount,
+          categoryId: suggestion.categoryId,
+          cardId: suggestion.cardId ?? "",
+          memo: suggestion.memo,
+          item: suggestion.item,
+        },
+        viewDate ?? todayKeyKst(),
+      ),
+    );
+    if (next) showToast("자주 쓰는 내역에 등록했어요");
   }
 
   async function undoLast(id: string) {
@@ -658,7 +719,7 @@ export function LedgerApp() {
                   onOpenCategory={(id) => setCategorySheet(id)}
                   onAddCategory={() => setCategorySheet("new")}
                   onOpenBills={() => setBillsOpen(true)}
-                  onQuickAdd={(body) => run(() => postLedger(body, viewDate))}
+                  onQuickAdd={quickAddWithSuggestion}
                   onQuickSaved={showToast}
                   onOpenRecap={() => setRecapOpen(true)}
                   onRecapAction={(body) => run(() => postLedger(body, viewDate))}
@@ -751,8 +812,45 @@ export function LedgerApp() {
               </div>
             ) : null}
 
+            {presetSuggestion ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom))] z-40 flex justify-center px-4">
+                <div className="ledger-toast pointer-events-auto flex w-full max-w-[372px] items-center gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-[12.5px] font-medium text-[#191F28] shadow-[0_10px_30px_rgba(25,31,40,0.18)] ring-1 ring-black/[0.06] dark:bg-[#1C212B] dark:text-[#F2F4F6] dark:ring-white/[0.08]">
+                  <span className="min-w-0 flex-1 leading-4">
+                    {txTitle({
+                      memo: presetSuggestion.memo,
+                      item: presetSuggestion.item,
+                      categoryName: presetSuggestion.memo,
+                    })}{" "}
+                    · {txAmountLabel(presetSuggestion.amount, hide)}을 자주 쓰는 내역에
+                    등록할까요?
+                  </span>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-full bg-[#2DB87E] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-[#24A06D]"
+                    onClick={() => void registerPresetSuggestion()}
+                  >
+                    등록
+                  </button>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-full bg-[#F2F4F6] px-2.5 py-1 text-[12px] font-medium text-[#4E5968] transition-colors hover:bg-[#E5E8EB] dark:bg-[#1C212B] dark:text-[#C5CDD6] dark:hover:bg-[#20252f]"
+                    onClick={() => setPresetSuggestion(null)}
+                  >
+                    괜찮아요
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {toast ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom))] z-40 flex justify-center px-5">
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-x-0 z-40 flex justify-center px-5",
+                  presetSuggestion
+                    ? "bottom-[calc(168px+env(safe-area-inset-bottom))]"
+                    : "bottom-[calc(96px+env(safe-area-inset-bottom))]",
+                )}
+              >
                 <div
                   role="status"
                   aria-live="polite"
@@ -1435,6 +1533,61 @@ function QuickAmountButtons({
   );
 }
 
+function MerchantAutocompleteField({
+  label,
+  value,
+  onChange,
+  candidates,
+  placeholder,
+}: {
+  label?: string;
+  value: string;
+  onChange: (next: string) => void;
+  candidates: readonly string[];
+  placeholder?: string;
+}) {
+  const suggestions = useMemo(
+    () => suggestMerchants(candidates, value, 6),
+    [candidates, value],
+  );
+  return (
+    <div className="min-w-0 max-w-full space-y-1.5">
+      {label ? (
+        <span className="block text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+          {label}
+        </span>
+      ) : null}
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value.slice(0, 80))}
+        placeholder={placeholder}
+        maxLength={80}
+        aria-label={label ?? placeholder ?? "사용처"}
+      />
+      {suggestions.length > 0 ? (
+        <div
+          className="flex min-w-0 max-w-full flex-wrap gap-1.5"
+          role="listbox"
+          aria-label="사용처 자동완성"
+        >
+          {suggestions.map((word) => (
+            <button
+              key={word}
+              type="button"
+              role="option"
+              aria-selected={false}
+              onClick={() => onChange(word)}
+              className="max-w-full truncate rounded-full bg-[#E5F6EE] px-2.5 py-1.5 text-[12px] font-medium text-[#178556] transition-colors hover:bg-[#d7f0e4] dark:bg-[#163528] dark:text-[#8EE0B8] dark:hover:bg-[#1b4030]"
+            >
+              {word}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function TodayCardStrip({
   dash,
   hide,
@@ -1737,10 +1890,10 @@ function TxList({
       <ul className="divide-y divide-[#F2F4F6] dark:divide-[#2A303C]">
         {items.map((item) => {
           const badge = categoryBadge(item.categoryName);
-          const title = item.memo || item.categoryName;
+          const title = txTitle(item);
           const selected = selectedIds?.has(item.id) ?? false;
           const subParts = [
-            item.memo ? item.categoryName : null,
+            item.memo || item.item ? item.categoryName : null,
             item.cardName,
             showDate ? formatKoreanDateShort(item.date) : null,
           ].filter(Boolean);
@@ -3667,7 +3820,7 @@ function frequentPresets(items: Transaction[]): Transaction[] {
   >();
   items.forEach((item, index) => {
     if (item.type !== "expense" || item.excludedFromBudget) return;
-    const key = `${item.categoryId}|${item.amount}|${item.memo}`;
+    const key = `${item.categoryId}|${item.amount}|${item.memo}|${item.item}`;
     const found = byKey.get(key);
     if (found) {
       found.count += 1;
@@ -3802,6 +3955,426 @@ function SmsPasteModal({
   );
 }
 
+function StepProgressDots({ step, total }: { step: number; total: number }) {
+  return (
+    <span
+      className="flex items-center gap-1.5"
+      aria-label={`${step} / ${total} 단계`}
+    >
+      {Array.from({ length: total }, (_, index) => (
+        <span
+          key={index}
+          className={cn(
+            "size-1.5 rounded-full transition-colors",
+            index < step
+              ? "bg-[#2DB87E] dark:bg-[#3DBE86]"
+              : "bg-[#E5E8EB] dark:bg-[#2A303C]",
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
+function StepQuickEntryModal({
+  dash,
+  date,
+  initialKind,
+  onSubmit,
+  onSaved,
+  onClose,
+}: {
+  dash: Dashboard;
+  date: string;
+  initialKind: TxType;
+  onSubmit: (body: Record<string, unknown>) => Promise<PostResult | null>;
+  onSaved: (message: string, undoId?: string) => void;
+  onClose: () => void;
+}) {
+  const kind = initialKind;
+  const expenseCats = selectableExpenseCategories(dash.categories);
+  const incomeCats = dash.categories.filter((c) => c.kind === "income");
+  const activeCards = (dash.cards ?? []).filter((c) => c.active);
+  const [step, setStep] = useState(1);
+  const [amount, setAmount] = useState("");
+  const [cardId, setCardId] = useState<string | null>(null);
+  const [resellBuy, setResellBuy] = useState(false);
+  const [categoryId, setCategoryId] = useState("");
+  const [memo, setMemo] = useState("");
+  const [item, setItem] = useState("");
+  const [saving, setSaving] = useState(false);
+  const candidates = useMemo(
+    () => buildMerchantCandidates(dash.recentItems ?? dash.monthItems ?? []),
+    [dash.recentItems, dash.monthItems],
+  );
+  const parsedAmount = parseWonInput(amount) ?? 0;
+  const cats = kind === "income" ? incomeCats : expenseCats;
+  const totalSteps = kind === "income" ? 3 : 5;
+  const hideAmounts = dash.settings.hideAmounts;
+  const skipInstallment = kind === "expense" && (cardId === "" || resellBuy);
+
+  function goBack() {
+    if (step > 1) setStep((prev) => prev - 1);
+  }
+
+  function chooseMethod(nextCardId: string) {
+    setCardId(nextCardId);
+    setStep(3);
+  }
+
+  function chooseCategory(nextCategoryId: string) {
+    setCategoryId(nextCategoryId);
+    setStep((prev) => prev + 1);
+  }
+
+  async function save(months: number, skipDetails = false) {
+    if (parsedAmount <= 0 || saving) return;
+    if (kind === "expense" && !categoryId) return;
+    const finalMemo = skipDetails ? "" : memo.trim();
+    const finalItem = skipDetails ? "" : item.trim();
+    const isResell = kind === "expense" && resellBuy;
+    setSaving(true);
+    try {
+      const result = await onSubmit(
+        isResell
+          ? {
+              action: "add_resell_buy",
+              date,
+              title: finalItem || finalMemo || "리셀 매입",
+              costAmount: parsedAmount,
+              categoryId,
+              cardId: cardId ?? "",
+            }
+          : kind === "income"
+            ? {
+                action: "add_tx",
+                date,
+                type: "income",
+                amount: parsedAmount,
+                categoryId,
+                cardId: "",
+                memo: finalMemo,
+                item: finalItem,
+                isReward: false,
+                excludedFromBudget: false,
+                installmentMonths: 1,
+              }
+            : {
+                action: "add_tx",
+                date,
+                type: "expense",
+                amount: parsedAmount,
+                categoryId,
+                cardId: cardId ?? "",
+                memo: finalMemo,
+                item: finalItem,
+                isReward: false,
+                excludedFromBudget: false,
+                installmentMonths: months,
+              },
+      );
+      if (!result) return;
+      if (kind === "expense" && !isResell && typeof window !== "undefined") {
+        window.localStorage.setItem(LAST_CARD_KEY, cardId ?? "");
+      }
+      const categoryName =
+        cats.find((c) => c.id === categoryId)?.name ??
+        (kind === "income" ? "수입" : "지출");
+      onSaved(
+        isResell
+          ? `리셀 매입 ${txAmountLabel(parsedAmount, hideAmounts)} 등록했어요`
+          : `${categoryName} ${kind === "income" ? "+" : ""}${txAmountLabel(parsedAmount, hideAmounts)} 저장했어요`,
+        result.createdId,
+      );
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function advanceFromDetails(skip: boolean) {
+    if (skip) {
+      setMemo("");
+      setItem("");
+    }
+    if (kind === "expense" && !skipInstallment) {
+      setStep(5);
+      return;
+    }
+    void save(1, skip);
+  }
+
+  const title = kind === "income" ? "수입 기록" : "지출 기록";
+  const stepSubtitle =
+    kind === "income"
+      ? step === 1
+        ? "금액"
+        : step === 2
+          ? "카테고리"
+          : "출처 · 품목"
+      : step === 1
+        ? "금액"
+        : step === 2
+          ? "결제 수단"
+          : step === 3
+            ? "카테고리"
+            : step === 4
+              ? "사용처 · 품목"
+              : "할부";
+
+  const amountStep = (
+    <div className="space-y-1.5">
+      <p className="text-[12px] font-normal text-[#8B95A1]">
+        {kind === "income" ? "얼마를 받았나요?" : "얼마를 썼나요?"}
+      </p>
+      <WonInput value={amount} onChange={setAmount} placeholder="금액" />
+      <QuickAmountButtons amount={amount} onAdd={setAmount} />
+    </div>
+  );
+
+  const categoryStep = (
+    <div className="space-y-1.5">
+      <p className="text-[12px] font-normal text-[#8B95A1]">
+        {kind === "income" ? "어떤 수입인가요?" : "어떤 항목인가요?"}
+      </p>
+      <div className="grid min-w-0 grid-cols-3 gap-1.5">
+        {cats.map((c) => {
+          const badge = categoryBadge(c.name);
+          return (
+            <button
+              key={c.id}
+              type="button"
+              disabled={saving}
+              onClick={() => chooseCategory(c.id)}
+              className="flex h-12 min-w-0 items-center justify-center gap-1 rounded-2xl px-2 text-[12.5px] font-medium transition-transform active:scale-[0.97] disabled:opacity-60"
+              style={{ background: badge.bg, color: badge.fg }}
+            >
+              <span className="min-w-0 truncate">{c.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      {cats.length === 0 ? (
+        <p className="py-3 text-center text-[12px] text-[#8B95A1]">
+          선택할 항목이 없어요. 설정에서 항목을 추가해 주세요.
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const methodStep = (
+    <div className="space-y-2.5">
+      <p className="text-[12px] font-normal text-[#8B95A1]">
+        어떻게 결제했나요?
+      </p>
+      {activeCards.length > 0 ? (
+        <div className="space-y-1.5">
+          <p className="text-[11.5px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+            카드 선택
+          </p>
+          <div className="grid min-w-0 grid-cols-2 gap-1.5">
+            {activeCards.map((card) => (
+              <button
+                key={card.id}
+                type="button"
+                disabled={saving}
+                onClick={() => chooseMethod(card.id)}
+                className="flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl bg-[#F2F4F6] px-2.5 text-[13px] font-medium text-[#191F28] transition-colors hover:bg-[#E5E8EB] disabled:opacity-60 dark:bg-[#1C212B] dark:text-[#F2F4F6] dark:hover:bg-[#20252f]"
+              >
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ background: card.color }}
+                />
+                <span className="min-w-0 truncate">{card.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => chooseMethod("")}
+        className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#F2F4F6] text-[13px] font-medium text-[#4E5968] transition-colors hover:bg-[#E5E8EB] disabled:opacity-60 dark:bg-[#1C212B] dark:text-[#C5CDD6] dark:hover:bg-[#20252f]"
+      >
+        현금(카드 없음)
+      </button>
+      <div className="min-w-0 max-w-full rounded-2xl bg-[#F7F8FA] px-4 py-3 dark:bg-[#1C212B]">
+        <ToggleSwitch
+          label="리셀 매입"
+          checked={resellBuy}
+          onChange={setResellBuy}
+        />
+        <p className="mt-1.5 text-[11px] leading-4 text-[#8B95A1]">
+          생활비·예산에서는 빼고 카드 사용·실적에는 넣어요.
+        </p>
+      </div>
+    </div>
+  );
+
+  const detailsStep = (
+    <div className="space-y-1.5">
+      <p className="text-[12px] font-normal text-[#8B95A1]">
+        {kind === "income" ? "어디서 들어왔나요?" : "어디서 결제했나요?"}
+      </p>
+      <MerchantAutocompleteField
+        label={kind === "income" ? "출처 / 메모" : "사용처(결제처)"}
+        value={memo}
+        onChange={setMemo}
+        candidates={candidates}
+        placeholder={
+          kind === "income" ? "예: 월급, 중고나라" : "예: 쿠팡, 바나프레소"
+        }
+      />
+      <div className="min-w-0 max-w-full space-y-1.5">
+        <span className="block text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+          품목 (선택)
+        </span>
+        <Input
+          value={item}
+          onChange={(e) => setItem(e.target.value.slice(0, 80))}
+          placeholder="예: 닭가슴살"
+          maxLength={80}
+          aria-label="품목"
+        />
+      </div>
+      {kind === "expense" && resellBuy ? (
+        <p className="text-[11px] text-[#8B95A1]">
+          품목은 리셀 매입 제목으로 저장돼요.
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const installmentStep = (
+    <div className="space-y-1.5">
+      <p className="text-[12px] font-normal text-[#8B95A1]">
+        할부를 선택하면 바로 저장돼요.
+      </p>
+      <div className="grid min-w-0 grid-cols-2 gap-1.5">
+        {INSTALLMENT_OPTIONS.map((opt) => (
+          <button
+            key={opt.months}
+            type="button"
+            disabled={saving}
+            onClick={() => void save(opt.months)}
+            className={cn(
+              "h-12 min-w-0 rounded-2xl text-[13px] font-medium transition-colors disabled:opacity-60",
+              opt.months === 1
+                ? "bg-[#2DB87E] text-white hover:bg-[#24A06D]"
+                : "bg-[#F2F4F6] text-[#191F28] hover:bg-[#E5E8EB] dark:bg-[#1C212B] dark:text-[#F2F4F6] dark:hover:bg-[#20252f]",
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+      {parsedAmount > 0 ? (
+        <p className="text-right text-[11.5px] font-normal text-[#8B95A1] tabular-nums">
+          금액 {txAmountLabel(parsedAmount, hideAmounts)}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const content =
+    step === 1
+      ? amountStep
+      : kind === "income"
+        ? step === 2
+          ? categoryStep
+          : detailsStep
+        : step === 2
+          ? methodStep
+          : step === 3
+            ? categoryStep
+            : step === 4
+              ? detailsStep
+              : installmentStep;
+
+  const footer =
+    step === 1 ? (
+      <Button
+        type="button"
+        disabled={parsedAmount <= 0 || saving}
+        className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
+        onClick={() => setStep(2)}
+      >
+        다음
+      </Button>
+    ) : (step === 4 && kind === "expense") ||
+      (step === 3 && kind === "income") ? (
+      <div className="grid min-w-0 grid-cols-[auto_1fr] gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={saving}
+          className="h-11 rounded-xl px-4"
+          onClick={() => advanceFromDetails(true)}
+        >
+          건너뛰기
+        </Button>
+        <Button
+          type="button"
+          disabled={saving}
+          className="h-11 rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
+          onClick={() => advanceFromDetails(false)}
+        >
+          확인
+        </Button>
+      </div>
+    ) : undefined;
+
+  return (
+    <AnimatedModal open onClose={onClose} ariaLabel={title}>
+      <ModalShell
+        title={title}
+        subtitle={`${step}/${totalSteps} · ${stepSubtitle}`}
+        onClose={onClose}
+        footer={footer}
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={step === 1 || saving}
+            onClick={goBack}
+            className={cn(
+              "flex items-center gap-0.5 rounded-full px-2 py-1 text-[12px] font-medium text-[#4E5968] transition-colors hover:bg-[#F2F4F6] dark:text-[#C5CDD6] dark:hover:bg-[#1C212B]",
+              step === 1 && "invisible",
+            )}
+          >
+            <ChevronLeft className="size-3.5" />
+            이전
+          </button>
+          <StepProgressDots step={step} total={totalSteps} />
+          <span className="w-10 text-right text-[11px] font-normal text-[#8B95A1] tabular-nums">
+            {step}/{totalSteps}
+          </span>
+        </div>
+        <div
+          key={`${kind}-${step}`}
+          className="ledger-step-panel min-w-0 max-w-full space-y-3"
+        >
+          {content}
+        </div>
+      </ModalShell>
+    </AnimatedModal>
+  );
+}
+
+type QuickChip = {
+  key: string;
+  source: "preset" | "auto";
+  id?: string;
+  kind: TxType;
+  amount: number;
+  categoryId: string;
+  categoryName: string;
+  cardId: string | null;
+  memo: string;
+  item: string;
+};
+
 function QuickAdd({
   dash,
   date,
@@ -3813,38 +4386,89 @@ function QuickAdd({
   onSubmit: (body: Record<string, unknown>) => Promise<PostResult | null>;
   onSaved: (message: string, undoId?: string) => void;
 }) {
-  const expenseCats = selectableExpenseCategories(dash.categories);
-  const [amount, setAmount] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [stepKind, setStepKind] = useState<TxType | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const hideAmounts = dash.settings.hideAmounts;
-  const defaultCategory = expenseCats[0];
+  const activeCards = (dash.cards ?? []).filter((c) => c.active);
 
-  async function saveCompact() {
-    const parsed = parseWonInput(amount) ?? 0;
-    if (parsed <= 0 || !defaultCategory || saving) return;
-    const cardId = lastCardId(dash) || null;
+  const chips = useMemo<QuickChip[]>(() => {
+    const out: QuickChip[] = [];
+    const seen = new Set<string>();
+    for (const preset of dash.quickPresets ?? []) {
+      const cat = dash.categories.find(
+        (c) => c.id === preset.categoryId && c.kind === preset.kind,
+      );
+      if (!cat) continue;
+      const key = `${preset.kind}|${preset.amount}|${normalizePresetText(preset.memo)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        key: `preset-${preset.id}`,
+        source: "preset",
+        id: preset.id,
+        kind: preset.kind,
+        amount: preset.amount,
+        categoryId: preset.categoryId,
+        categoryName: preset.categoryName || cat.name,
+        cardId: preset.cardId,
+        memo: preset.memo,
+        item: preset.item,
+      });
+    }
+    for (const tx of frequentPresets(dash.recentItems ?? dash.monthItems ?? [])) {
+      const key = `${tx.type}|${tx.amount}|${normalizePresetText(tx.memo)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        key: `auto-${tx.id}`,
+        source: "auto",
+        kind: tx.type,
+        amount: tx.amount,
+        categoryId: tx.categoryId,
+        categoryName: tx.categoryName,
+        cardId: tx.cardId,
+        memo: tx.memo,
+        item: tx.item,
+      });
+    }
+    return out.slice(0, 12);
+  }, [
+    dash.quickPresets,
+    dash.categories,
+    dash.recentItems,
+    dash.monthItems,
+  ]);
+
+  async function saveChip(chip: QuickChip) {
+    if (saving) return;
     setSaving(true);
     try {
+      let cardId = "";
+      if (chip.kind === "expense") {
+        const preferred = chip.source === "preset" ? (chip.cardId ?? "") : "";
+        const activePreferred = activeCards.some((c) => c.id === preferred);
+        cardId = activePreferred ? preferred : lastCardId(dash);
+      }
       const result = await onSubmit({
         action: "add_tx",
         date,
-        type: "expense",
-        amount: parsed,
-        categoryId: defaultCategory.id,
-        cardId: cardId ?? "",
-        memo: "",
+        type: chip.kind,
+        amount: chip.amount,
+        categoryId: chip.categoryId,
+        cardId,
+        memo: chip.memo,
+        item: chip.item,
         isReward: false,
         excludedFromBudget: false,
         installmentMonths: 1,
       });
       if (!result) return;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(LAST_CARD_KEY, cardId ?? "");
+      if (chip.kind === "expense" && typeof window !== "undefined") {
+        window.localStorage.setItem(LAST_CARD_KEY, cardId);
       }
-      setAmount("");
       onSaved(
-        `${defaultCategory.name} ${hideAmounts ? "••••" : formatWon(parsed)} 저장했어요`,
+        `${chip.categoryName} ${chip.kind === "income" ? "+" : ""}${txAmountLabel(chip.amount, hideAmounts)} 저장했어요`,
         result.createdId,
       );
     } finally {
@@ -3852,45 +4476,99 @@ function QuickAdd({
     }
   }
 
+  async function deletePreset(id: string) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const next = await onSubmit({ action: "delete_quick_preset", id });
+      if (next) onSaved("자주 쓰는 내역에서 삭제했어요");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
-      <Card className="px-4 py-3">
-        <div className="flex items-center gap-1.5">
-          <div className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border border-transparent bg-[#F2F4F6] px-3 transition-colors focus-within:border-[#2DB87E] focus-within:ring-3 focus-within:ring-[#2DB87E]/15 dark:bg-[#171A21] dark:focus-within:border-[#3DBE86] dark:focus-within:ring-[#3DBE86]/20">
-            <input
-              value={amount}
-              onChange={(e) => setAmount(formatWonInput(e.target.value))}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
-                e.preventDefault();
-                void saveCompact();
-              }}
-              placeholder="금액"
-              inputMode="numeric"
-              aria-label="금액"
-              className="min-w-0 flex-1 bg-transparent text-[15px] font-medium tracking-tight tabular-nums text-[#191F28] outline-none placeholder:font-medium placeholder:text-[#B0B8C1] dark:text-[#F2F4F6] dark:placeholder:text-[#6B7684]"
-            />
-            <span className="shrink-0 text-[13px] font-normal text-[#8B95A1]">원</span>
-          </div>
-          <Button
+      <Card className="space-y-2.5 px-4 py-3">
+        <div className="grid min-w-0 grid-cols-[1fr_1fr_auto] gap-1.5">
+          <button
             type="button"
-            disabled={saving}
-            className="h-11 shrink-0 rounded-xl bg-[#2DB87E] px-4 text-white hover:bg-[#24A06D]"
-            onClick={() => void saveCompact()}
+            className="flex h-12 min-w-0 items-center justify-center rounded-xl bg-[#2DB87E] text-[15px] font-semibold text-white shadow-[var(--ledger-shadow-btn)] transition-colors hover:bg-[#24A06D] active:bg-[#24A06D]"
+            onClick={() => setStepKind("expense")}
           >
-            저장
-          </Button>
+            지출
+          </button>
+          <button
+            type="button"
+            className="flex h-12 min-w-0 items-center justify-center rounded-xl bg-[#E5F6EE] text-[15px] font-semibold text-[#178556] transition-colors hover:bg-[#d7f0e4] active:bg-[#d7f0e4] dark:bg-[#163528] dark:text-[#8EE0B8] dark:hover:bg-[#1b4030]"
+            onClick={() => setStepKind("income")}
+          >
+            수입
+          </button>
           <button
             type="button"
             aria-label="상세 입력"
-            title="상세 입력"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#F2F4F6] text-[#4E5968] transition-colors hover:bg-[#E5E8EB] dark:bg-[#1C212B] dark:text-[#C5CDD6] dark:hover:bg-[#20252f]"
+            title="상세 입력 (과거 날짜·카드·할부)"
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#F2F4F6] text-[#4E5968] transition-colors hover:bg-[#E5E8EB] dark:bg-[#1C212B] dark:text-[#C5CDD6] dark:hover:bg-[#20252f]"
             onClick={() => setDetailOpen(true)}
           >
             <Plus className="size-5" />
           </button>
         </div>
+        {chips.length > 0 ? (
+          <div className="min-w-0 max-w-full">
+            <p className="mb-1.5 text-[11.5px] font-normal text-[#8B95A1]">
+              자주 쓰는 내역
+            </p>
+            <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
+              {chips.map((chip) => (
+                <span
+                  key={chip.key}
+                  className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-[#E5E8EB] bg-white dark:border-[#2A303C] dark:bg-[#1C212B]"
+                >
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className="max-w-full truncate px-3 py-1.5 text-[12px] font-medium text-[#4E5968] transition-colors hover:bg-[#F7F8FA] disabled:opacity-60 dark:text-[#C5CDD6] dark:hover:bg-[#20252f]"
+                    onClick={() => void saveChip(chip)}
+                  >
+                    {chip.kind === "income" ? "+" : ""}
+                    {txTitle({
+                      memo: chip.memo,
+                      item: chip.item,
+                      categoryName: chip.categoryName,
+                    })}{" "}
+                    · {txAmountLabel(chip.amount, hideAmounts)}
+                  </button>
+                  {chip.source === "preset" && chip.id ? (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      aria-label="자주 쓰는 내역 삭제"
+                      title="자주 쓰는 내역 삭제"
+                      className="grid h-7 w-7 shrink-0 place-items-center text-[#B0B8C1] transition-colors hover:text-[#F04452] disabled:opacity-60"
+                      onClick={() => void deletePreset(chip.id ?? "")}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </Card>
+      {stepKind ? (
+        <StepQuickEntryModal
+          key={stepKind}
+          dash={dash}
+          date={date}
+          initialKind={stepKind}
+          onSubmit={onSubmit}
+          onSaved={onSaved}
+          onClose={() => setStepKind(null)}
+        />
+      ) : null}
       {detailOpen ? (
         <QuickAddDetailModal
           dash={dash}
@@ -3924,6 +4602,7 @@ function QuickAddDetailModal({
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState(expenseCats[0]?.id ?? "");
   const [memo, setMemo] = useState("");
+  const [item, setItem] = useState("");
   const [cardId, setCardId] = useState(() => lastCardId(dash));
   const [installmentMonths, setInstallmentMonths] = useState(1);
   const [reward, setReward] = useState(false);
@@ -3936,6 +4615,10 @@ function QuickAddDetailModal({
   const hideAmounts = dash.settings.hideAmounts;
   const cats = mode === "income" ? incomeCats : expenseCats;
   const parsedAmount = parseWonInput(amount) ?? 0;
+  const candidates = useMemo(
+    () => buildMerchantCandidates(dash.recentItems ?? dash.monthItems ?? []),
+    [dash.recentItems, dash.monthItems],
+  );
 
   function switchMode(next: "expense" | "income") {
     if (next === mode) return;
@@ -3962,7 +4645,7 @@ function QuickAddDetailModal({
           ? {
               action: "add_resell_buy",
               date: txDate,
-              title: memo.trim() || "리셀 매입",
+              title: item.trim() || memo.trim() || "리셀 매입",
               costAmount: parsedAmount,
               categoryId,
               cardId,
@@ -3975,6 +4658,7 @@ function QuickAddDetailModal({
               categoryId,
               cardId: mode === "income" ? "" : cardId,
               memo,
+              item,
               isReward: mode === "expense" && reward,
               excludedFromBudget: excluded,
               installmentMonths: mode === "expense" ? installmentMonths : 1,
@@ -4012,6 +4696,7 @@ function QuickAddDetailModal({
         categoryId: item.categoryId,
         cardId: cardId || "",
         memo: item.memo,
+        item: item.item,
         isReward: item.isReward,
         excludedFromBudget: false,
         installmentMonths: 1,
@@ -4086,16 +4771,18 @@ function QuickAddDetailModal({
             <div className="min-w-0 max-w-full">
               <p className="mb-1.5 text-[11.5px] font-normal text-[#8B95A1]">자주 쓴 칩</p>
               <div className="flex min-w-0 max-w-full flex-wrap gap-1.5">
-                {presets.map((item) => (
+                {presets.map((preset) => (
                   <button
-                    key={`${item.categoryId}-${item.amount}-${item.memo}`}
+                    key={`${preset.categoryId}-${preset.amount}-${preset.memo}-${preset.item}`}
                     type="button"
                     disabled={saving}
                     className="max-w-full truncate rounded-full border border-[#E5E8EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#4E5968] disabled:opacity-60 dark:border-[#2A303C] dark:bg-[#1C212B] dark:text-[#C5CDD6]"
-                    onClick={() => void savePreset(item)}
+                    onClick={() => void savePreset(preset)}
                   >
-                    {item.categoryName} {formatWon(item.amount)}
-                    {item.memo ? ` · ${item.memo}` : ""}
+                    {preset.categoryName} {formatWon(preset.amount)}
+                    {preset.memo || preset.item
+                      ? ` · ${txTitle(preset)}`
+                      : ""}
                   </button>
                 ))}
               </div>
@@ -4139,17 +4826,33 @@ function QuickAddDetailModal({
           </div>
           ) : null}
 
-          <Input
+          <MerchantAutocompleteField
+            label={mode === "income" ? "출처 / 메모" : "사용처(결제처)"}
             value={memo}
-            onChange={(e) => setMemo(e.target.value)}
+            onChange={setMemo}
+            candidates={candidates}
             placeholder={
               mode === "income"
                 ? "어디서 들어왔는지"
                 : resellBuy
-                  ? "품목명 (예: 한정판 스니커즈)"
-                  : "사용처"
+                  ? "사용처 (선택)"
+                  : "예: 쿠팡, 바나프레소"
             }
           />
+          <div className="min-w-0 max-w-full space-y-1.5">
+            <span className="block text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+              {resellBuy ? "품목명" : "품목 (선택)"}
+            </span>
+            <Input
+              value={item}
+              onChange={(e) => setItem(e.target.value.slice(0, 80))}
+              placeholder={
+                resellBuy ? "예: 한정판 스니커즈" : "예: 닭가슴살"
+              }
+              maxLength={80}
+              aria-label="품목"
+            />
+          </div>
 
           <Input
             type="date"
@@ -4304,6 +5007,7 @@ function SearchSheet({
     return (
       item.categoryName.toLowerCase().includes(q) ||
       item.memo.toLowerCase().includes(q) ||
+      item.item.toLowerCase().includes(q) ||
       String(item.amount).includes(q) ||
       (item.cardName ?? "").toLowerCase().includes(q)
     );
@@ -4392,7 +5096,7 @@ function SearchSheet({
             setQuery(e.target.value);
             setSelectedIds(new Set());
           }}
-          placeholder="사용처, 카테고리, 금액"
+          placeholder="사용처, 품목, 카테고리, 금액"
         />
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 flex-1 text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
@@ -4823,7 +5527,7 @@ function PrepayPickerSheet({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13px] font-medium text-[#191F28] dark:text-[#F2F4F6]">
-                          {item.memo || item.categoryName}
+                          {txTitle(item)}
                         </span>
                         <span className="block text-[11px] text-[#8B95A1]">
                           {formatKoreanDateShort(item.date)}
@@ -7494,6 +8198,7 @@ function TxModal({
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [memo, setMemo] = useState("");
+  const [item, setItem] = useState("");
   const [reward, setReward] = useState(false);
   const [excluded, setExcluded] = useState(false);
   const [resellBuy, setResellBuy] = useState(false);
@@ -7501,12 +8206,26 @@ function TxModal({
   const [installmentMonths, setInstallmentMonths] = useState(1);
   const [txDate, setTxDate] = useState(date);
   const [moreOpen, setMoreOpen] = useState(false);
-  const cats =
+  const baseCats =
     type === "expense"
       ? selectableExpenseCategories(dash.categories)
       : dash.categories.filter((c) => c.kind === "income");
+  // 기존에 쿠팡(숨김 항목)으로 저장된 거래를 수정할 때는 현재 항목이 보이도록 유지한다.
+  const cats =
+    editing &&
+    editing.type === type &&
+    !baseCats.some((c) => c.id === editing.categoryId)
+      ? [
+          ...dash.categories.filter((c) => c.id === editing.categoryId),
+          ...baseCats,
+        ]
+      : baseCats;
   const activeCards = (dash.cards ?? []).filter((c) => c.active);
   const parsedAmount = parseWonInput(amount) ?? 0;
+  const candidates = useMemo(
+    () => buildMerchantCandidates(dash.recentItems ?? dash.monthItems ?? []),
+    [dash.recentItems, dash.monthItems],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -7514,6 +8233,7 @@ function TxModal({
       setType(editing.type);
       setAmount(formatWonInput(String(editing.amount)));
       setMemo(editing.memo);
+      setItem(editing.item ?? "");
       setReward(editing.isReward);
       setExcluded(editing.excludedFromBudget);
       setCategoryId(editing.categoryId);
@@ -7533,17 +8253,24 @@ function TxModal({
         : "",
     );
     setMemo("");
+    setItem("");
     setReward(false);
     setExcluded(false);
     setResellBuy(false);
     setInstallmentMonths(1);
     setTxDate(date);
-    const first = dash.categories.find((c) =>
-      income
-        ? c.kind === "income" && (!initialIncomeName || c.name === initialIncomeName)
-        : c.kind === "expense",
+    const first = income
+      ? dash.categories.find(
+          (c) =>
+            c.kind === "income" &&
+            (!initialIncomeName || c.name === initialIncomeName),
+        )
+      : selectableExpenseCategories(dash.categories)[0];
+    setCategoryId(
+      first?.id ??
+        dash.categories.find((c) => c.kind === (income ? "income" : "expense"))?.id ??
+        "",
     );
-    setCategoryId(first?.id ?? dash.categories.find((c) => c.kind === (income ? "income" : "expense"))?.id ?? "");
     const cards = dash.cards ?? [];
     if (initialCardId && cards.some((c) => c.active && c.id === initialCardId)) {
       setCardId(initialCardId);
@@ -7559,7 +8286,10 @@ function TxModal({
   function switchType(next: "expense" | "income") {
     if (next === type) return;
     setType(next);
-    const first = dash.categories.find((c) => c.kind === next);
+    const first =
+      next === "expense"
+        ? selectableExpenseCategories(dash.categories)[0]
+        : dash.categories.find((c) => c.kind === "income");
     setCategoryId(first?.id ?? "");
     if (next === "income") {
       setInstallmentMonths(1);
@@ -7638,17 +8368,33 @@ function TxModal({
           ))}
         </div>
         ) : null}
-        <Input
+        <MerchantAutocompleteField
+          label={type === "income" ? "출처 / 메모" : "사용처(결제처)"}
           value={memo}
-          onChange={(e) => setMemo(e.target.value)}
+          onChange={setMemo}
+          candidates={candidates}
           placeholder={
             type === "income"
               ? "어디서 들어왔는지"
               : resellBuy && !editing
-                ? "품목명 (예: 한정판 스니커즈)"
-                : "사용처"
+                ? "사용처 (선택)"
+                : "예: 쿠팡, 바나프레소"
           }
         />
+        <div className="min-w-0 max-w-full space-y-1.5">
+          <span className="block text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+            {resellBuy && !editing ? "품목명" : "품목 (선택)"}
+          </span>
+          <Input
+            value={item}
+            onChange={(e) => setItem(e.target.value.slice(0, 80))}
+            placeholder={
+              resellBuy && !editing ? "예: 한정판 스니커즈" : "예: 닭가슴살"
+            }
+            maxLength={80}
+            aria-label="품목"
+          />
+        </div>
         {moreOpen ? (
           <>
             {type === "expense" && activeCards.length > 0 ? (
@@ -7767,7 +8513,7 @@ function TxModal({
                 ? {
                     action: "add_resell_buy",
                     date: txDate,
-                    title: memo.trim() || "리셀 매입",
+                    title: item.trim() || memo.trim() || "리셀 매입",
                     costAmount: parsedAmount,
                     categoryId,
                     cardId,
@@ -7779,6 +8525,7 @@ function TxModal({
                     categoryId,
                     cardId: type === "expense" ? cardId : "",
                     memo,
+                    item,
                     isReward: type === "expense" && reward,
                     excludedFromBudget: excluded,
                     installmentMonths: type === "expense" ? installmentMonths : 1,
@@ -8230,8 +8977,7 @@ function RecapModal({
                 <span className="flex min-w-0 items-baseline gap-1 text-[12.5px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
                   <span className="shrink-0">가장 큰 지출</span>
                   <span className="min-w-0 truncate font-normal text-[#8B95A1]">
-                    {summary.topExpense.categoryName}
-                    {summary.topExpense.memo ? ` · ${summary.topExpense.memo}` : ""}
+                    {txTitle(summary.topExpense)}
                   </span>
                 </span>
                 <span className="shrink-0 text-[13px] font-semibold tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
