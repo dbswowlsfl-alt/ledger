@@ -184,7 +184,7 @@ export function AuthGate({
           <Button
             type="submit"
             disabled={busy}
-            className="h-12 w-full rounded-2xl bg-[#1F9D6A] text-[15px] font-semibold text-white hover:bg-[#178556]"
+            className="h-12 w-full rounded-2xl bg-[#2DB87E] text-[15px] font-semibold text-white hover:bg-[#24A06D]"
           >
             {busy ? (
               <Loader2 className="size-4 animate-spin" />

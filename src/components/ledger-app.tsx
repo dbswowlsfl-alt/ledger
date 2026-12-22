@@ -718,7 +718,7 @@ export function LedgerApp() {
               <div className="flex shrink-0 justify-end px-5 pb-2">
                 <Button
                   type="button"
-                  className="h-11 rounded-full bg-[#1F9D6A] px-4 text-white shadow-md hover:bg-[#178556]"
+                  className="h-11 rounded-full bg-[#2DB87E] px-4 text-white shadow-md hover:bg-[#24A06D]"
                   onClick={() => {
                     setTxCardId(null);
                     setTxEdit(null);
@@ -1208,7 +1208,7 @@ function PrepaidSourceSheet({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-2xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-2xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => onSubmit(source.trim())}
         >
           선결제 처리
@@ -1462,7 +1462,7 @@ function TodayCardStrip({
               className={cn(
                 "flex h-auto min-w-[164px] shrink-0 flex-col justify-between rounded-2xl border-2 border-transparent px-3.5 py-3 text-left transition-colors",
                 active
-                  ? "border-[#1F9D6A] bg-white shadow-[0_2px_10px_rgba(31,157,106,0.16)] dark:bg-[#1C212B]"
+                  ? "border-[#2DB87E] bg-white shadow-[0_2px_10px_rgba(45,184,126,0.16)] dark:bg-[#1C212B]"
                   : "bg-[#F7F8FA] ring-1 ring-inset ring-black/[0.04] dark:bg-[#1C212B] dark:ring-white/[0.05]",
               )}
               onClick={() => onToggle(card.cardId)}
@@ -1700,7 +1700,7 @@ function TxList({
                     className={cn(
                       "grid size-6 shrink-0 place-items-center rounded-full border transition-colors",
                       selected
-                        ? "border-[#1F9D6A] bg-[#1F9D6A] text-white"
+                        ? "border-[#2DB87E] bg-[#2DB87E] text-white"
                         : "border-[#D7DCE1] bg-white text-transparent dark:border-[#3A414D] dark:bg-[#171A21]",
                     )}
                   >
@@ -1925,8 +1925,8 @@ function ToggleSwitch({
       <span
         aria-hidden="true"
         className={cn(
-          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-[#1F9D6A]/40 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-[#3DBE86]/40 dark:group-focus-visible:ring-offset-[#171A21]",
-          checked ? "bg-[#1F9D6A] dark:bg-[#3DBE86]" : "bg-[#D7DCE1] dark:bg-[#3A414D]",
+          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-[#2DB87E]/40 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-[#3DBE86]/40 dark:group-focus-visible:ring-offset-[#171A21]",
+          checked ? "bg-[#2DB87E] dark:bg-[#3DBE86]" : "bg-[#D7DCE1] dark:bg-[#3A414D]",
         )}
       >
         <span
@@ -2123,7 +2123,7 @@ function DebtGaugeCard({
           <Button
             type="button"
             disabled={debt.remainingAmount <= 0}
-            className="mt-3 h-10 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+            className="mt-3 h-10 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
             onClick={onRepay}
           >
             {debt.remainingAmount <= 0 ? "완납했어요!" : "빚 갚기"}
@@ -2216,7 +2216,7 @@ function DebtSheet({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={async () => {
             const ok = await onSave({
               action: "save_debt",
@@ -2295,7 +2295,7 @@ function RepayModal({
         <Button
           type="button"
           disabled={busy || parsed <= 0}
-          className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => void onSubmit(parsed, memo)}
         >
           빚 갚기 기록
@@ -2483,7 +2483,7 @@ function JarSheet({
             <Button
               type="button"
               disabled={busy || saving || parsedEntry <= 0}
-              className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+              className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
               onClick={() => void addEntry()}
             >
               {entryKind === "deposit" ? "적립하기" : "인출하기"}
@@ -2561,7 +2561,7 @@ function JarSheet({
           <Button
             type="button"
             disabled={busy}
-            className="mt-3 h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+            className="mt-3 h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
             onClick={async () => {
               const next = await onAction(
                 jar
@@ -2656,7 +2656,7 @@ function ResistDexCard({
             className={cn(
               "flex items-center justify-between gap-1 rounded-xl border px-2.5 py-1.5",
               item.achieved
-                ? "border-[#1F9D6A]/40 bg-[#E5F6EE] dark:border-[#3DBE86]/40 dark:bg-[#163528]"
+                ? "border-[#2DB87E]/40 bg-[#E5F6EE] dark:border-[#3DBE86]/40 dark:bg-[#163528]"
                 : "border-[#E5E8EB] bg-white dark:border-[#2A303C] dark:bg-[#171A21]",
             )}
           >
@@ -2772,7 +2772,7 @@ function BudgetZeroCard({
       <Button
         type="button"
         disabled={busy}
-        className="mt-3 h-10 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+        className="mt-3 h-10 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
         onClick={() => {
           const allocations: Record<string, number> = {};
           for (const bucket of plan.buckets) {
@@ -2851,7 +2851,7 @@ function SideIncomeSplitCard({
                     type="button"
                     size="sm"
                     disabled={busyId === item.id}
-                    className="shrink-0 rounded-lg bg-[#1F9D6A] text-[11.5px] text-white hover:bg-[#178556]"
+                    className="shrink-0 rounded-lg bg-[#2DB87E] text-[11.5px] text-white hover:bg-[#24A06D]"
                     onClick={() => onSplit(item.id)}
                   >
                     자동 분배하기
@@ -3725,7 +3725,7 @@ function SmsPasteModal({
           value={raw}
           onChange={(e) => setRaw(e.target.value)}
           placeholder="[Web발신] 신한카드(1234) 승인 12,500원(일시불) 12/22 12:30 스타벅스"
-          className="min-h-[96px] w-full resize-none rounded-2xl border border-[#E5E8EB] bg-white px-3.5 py-3 text-[13px] leading-5 font-medium text-[#191F28] outline-none placeholder:text-[#B0B8C1] focus-visible:border-[#1F9D6A] focus-visible:ring-3 focus-visible:ring-[#1F9D6A]/15 dark:border-[#2A303C] dark:bg-[#171A21] dark:text-[#F2F4F6]"
+          className="min-h-[96px] w-full resize-none rounded-2xl border border-[#E5E8EB] bg-white px-3.5 py-3 text-[13px] leading-5 font-medium text-[#191F28] outline-none placeholder:text-[#B0B8C1] focus-visible:border-[#2DB87E] focus-visible:ring-3 focus-visible:ring-[#2DB87E]/15 dark:border-[#2A303C] dark:bg-[#171A21] dark:text-[#F2F4F6]"
         />
         {parsed ? (
           <Card className="space-y-1.5">
@@ -3770,7 +3770,7 @@ function SmsPasteModal({
         <Button
           type="button"
           disabled={!canApply}
-          className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => {
             if (!parsed || !parsed.amount || !category) return;
             onApply({
@@ -3843,7 +3843,7 @@ function QuickAdd({
     <>
       <Card className="px-4 py-3">
         <div className="flex items-center gap-1.5">
-          <div className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border border-transparent bg-[#F2F4F6] px-3 transition-colors focus-within:border-[#1F9D6A] focus-within:ring-3 focus-within:ring-[#1F9D6A]/15 dark:bg-[#171A21] dark:focus-within:border-[#3DBE86] dark:focus-within:ring-[#3DBE86]/20">
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border border-transparent bg-[#F2F4F6] px-3 transition-colors focus-within:border-[#2DB87E] focus-within:ring-3 focus-within:ring-[#2DB87E]/15 dark:bg-[#171A21] dark:focus-within:border-[#3DBE86] dark:focus-within:ring-[#3DBE86]/20">
             <input
               value={amount}
               onChange={(e) => setAmount(formatWonInput(e.target.value))}
@@ -3862,7 +3862,7 @@ function QuickAdd({
           <Button
             type="button"
             disabled={saving}
-            className="h-11 shrink-0 rounded-xl bg-[#1F9D6A] px-4 text-white hover:bg-[#178556]"
+            className="h-11 shrink-0 rounded-xl bg-[#2DB87E] px-4 text-white hover:bg-[#24A06D]"
             onClick={() => void saveCompact()}
           >
             저장
@@ -4027,7 +4027,7 @@ function QuickAddDetailModal({
             <Button
               type="button"
               disabled={saving}
-              className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+              className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
               onClick={() => void save()}
             >
               저장
@@ -4745,7 +4745,7 @@ function PrepayPickerSheet({
           <Button
             type="button"
             disabled={selected.size === 0 || localBusy || busy}
-            className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+            className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
             onClick={async () => {
               if (selected.size === 0 || localBusy) return;
               setLocalBusy(true);
@@ -4793,7 +4793,7 @@ function PrepayPickerSheet({
                       className={cn(
                         "flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
                         on
-                          ? "border-[#1F9D6A] bg-[#E5F6EE]"
+                          ? "border-[#2DB87E] bg-[#E5F6EE]"
                           : "border-[#E5E8EB] bg-white dark:border-[#2A303C] dark:bg-[#1C212B]",
                       )}
                     >
@@ -4801,7 +4801,7 @@ function PrepayPickerSheet({
                         className={cn(
                           "grid size-5 shrink-0 place-items-center rounded-md border",
                           on
-                            ? "border-[#1F9D6A] bg-[#1F9D6A] text-white"
+                            ? "border-[#2DB87E] bg-[#2DB87E] text-white"
                             : "border-[#D7DCE1] text-transparent dark:border-[#3A414D]",
                         )}
                       >
@@ -4924,7 +4924,7 @@ function TodayTab({
     : [];
   const activeExcluded = activeItems.filter((item) => item.excludedFromBudget).length;
   const activeName = activeSpend?.name ?? activeCard?.name ?? "카드";
-  const activeColor = activeSpend?.color ?? activeCard?.color ?? "#1F9D6A";
+  const activeColor = activeSpend?.color ?? activeCard?.color ?? "#2DB87E";
   const activeBenefit = activeSpend?.benefit ?? activeCard?.benefit ?? "";
   const activeTotal = activeSpend
     ? activeSpend.spent
@@ -5289,7 +5289,7 @@ function TodayTab({
           ) : (
             <button
               type="button"
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#1F9D6A] text-[14px] font-semibold text-white shadow-[var(--ledger-shadow-btn)] transition-colors hover:bg-[#178556]"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#2DB87E] text-[14px] font-semibold text-white shadow-[var(--ledger-shadow-btn)] transition-colors hover:bg-[#24A06D]"
               onClick={onOpenRecap}
             >
               <Moon className="size-4" />
@@ -5475,7 +5475,7 @@ function ResellSettleModal({
                       <span
                         className={cn(
                           "size-2 shrink-0 rounded-full",
-                          selected?.id === item.id ? "bg-[#1F9D6A]" : "bg-[#E5E8EB] dark:bg-[#2A303C]",
+                          selected?.id === item.id ? "bg-[#2DB87E]" : "bg-[#E5E8EB] dark:bg-[#2A303C]",
                         )}
                       />
                       <span className="truncate text-[13px] font-medium">{item.title}</span>
@@ -5714,7 +5714,7 @@ function CalendarTab({
                 className={cn(
                   "grid size-6 place-items-center rounded-full text-[12px] font-medium",
                   selected
-                    ? "bg-[#1F9D6A] text-white dark:bg-[#3DBE86]"
+                    ? "bg-[#2DB87E] text-white dark:bg-[#3DBE86]"
                     : weekdayIndex(date) === 0
                       ? "text-[#F04452]"
                       : "text-[#191F28] dark:text-[#F2F4F6]",
@@ -5739,7 +5739,7 @@ function CalendarTab({
                 </span>
               ) : null}
               <span className="mt-auto flex gap-0.5 pt-0.5">
-                {info?.payday ? <span className="size-1.5 rounded-full bg-[#1F9D6A]" /> : null}
+                {info?.payday ? <span className="size-1.5 rounded-full bg-[#2DB87E]" /> : null}
                 {info?.cardDue ? <span className="size-1.5 rounded-full bg-[#3D7EA6]" /> : null}
                 {info?.bill ? <span className="size-1.5 rounded-full bg-[#C9842A]" /> : null}
                 {info?.debtRepay ? <span className="size-1.5 rounded-full bg-[#7A5EA7]" /> : null}
@@ -5752,7 +5752,7 @@ function CalendarTab({
         <span>👍🏻 무지출</span>
         <span>💪 참음 성공</span>
         <span className="flex items-center gap-1">
-          <span className="size-1.5 rounded-full bg-[#1F9D6A]" /> 월급
+          <span className="size-1.5 rounded-full bg-[#2DB87E]" /> 월급
         </span>
         <span className="flex items-center gap-1">
           <span className="size-1.5 rounded-full bg-[#3D7EA6]" /> 카드값
@@ -6090,7 +6090,7 @@ function StatsTab({
         <Input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="선택" />
         <Button
           type="button"
-          className="mt-3 h-10 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="mt-3 h-10 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() =>
             onAction({
               action: "save_savings_log",
@@ -6171,8 +6171,8 @@ function NetWorthChart({
       >
         <defs>
           <linearGradient id="nw-fill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#1F9D6A" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#1F9D6A" stopOpacity="0" />
+            <stop offset="0%" stopColor="#2DB87E" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#2DB87E" stopOpacity="0" />
           </linearGradient>
         </defs>
         <line
@@ -6194,7 +6194,7 @@ function NetWorthChart({
             <polyline
               points={points}
               fill="none"
-              stroke="#1F9D6A"
+              stroke="#2DB87E"
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -6207,7 +6207,7 @@ function NetWorthChart({
               cx={x(i)}
               cy={y(point.netWorth)}
               r="3.8"
-              fill="#1F9D6A"
+              fill="#2DB87E"
               stroke="#ffffff"
               strokeWidth="2"
               className="dark:stroke-[#171A21]"
@@ -6470,7 +6470,7 @@ function SettingsTab({
             type="button"
             size="sm"
             disabled={!splitValid}
-            className="shrink-0 rounded-lg bg-[#1F9D6A] text-white hover:bg-[#178556]"
+            className="shrink-0 rounded-lg bg-[#2DB87E] text-white hover:bg-[#24A06D]"
             onClick={() =>
               onSave({
                 sideSplitDebt: Number(splitDebt),
@@ -6664,7 +6664,7 @@ function SettingsTab({
               className={cn(
                 "rounded-xl py-2 text-[12px] font-medium",
                 dash.settings.weekStartDay === idx
-                  ? "bg-[#1F9D6A] text-white"
+                  ? "bg-[#2DB87E] text-white"
                   : "bg-white text-[#4E5968] dark:bg-[#171A21]",
               )}
             >
@@ -6801,7 +6801,7 @@ function CardSheet({
             />
             <Button
               type="button"
-              className="h-11 w-full rounded-2xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+              className="h-11 w-full rounded-2xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
               onClick={() => onAddTx(spend.cardId)}
             >
               이 카드로 기록
@@ -6827,7 +6827,7 @@ function CardSheet({
               rows={3}
               maxLength={CARD_BENEFIT_MAX_LENGTH}
               placeholder="예: 멤버십 50% (네이버플러스·쿠팡와우) / 간편결제 10% (카카오·네이버)"
-              className="min-h-[84px] w-full resize-none rounded-2xl border border-transparent bg-[#F7F8FA] px-3.5 py-2.5 text-[14px] leading-5 font-medium tracking-tight text-[#191F28] transition-[border-color,background-color] outline-none placeholder:font-normal placeholder:text-[#B0B8C1] focus-visible:border-[#1F9D6A] focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-[#1F9D6A]/15 dark:bg-[#1C212B] dark:text-[#F2F4F6] dark:placeholder:text-[#6B7684] dark:focus-visible:border-[#3DBE86] dark:focus-visible:ring-[#3DBE86]/20"
+              className="min-h-[84px] w-full resize-none rounded-2xl border border-transparent bg-[#F7F8FA] px-3.5 py-2.5 text-[14px] leading-5 font-medium tracking-tight text-[#191F28] transition-[border-color,background-color] outline-none placeholder:font-normal placeholder:text-[#B0B8C1] focus-visible:border-[#2DB87E] focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-[#2DB87E]/15 dark:bg-[#1C212B] dark:text-[#F2F4F6] dark:placeholder:text-[#6B7684] dark:focus-visible:border-[#3DBE86] dark:focus-visible:ring-[#3DBE86]/20"
             />
             <p className="mt-1 text-right text-[10.5px] text-[#8B95A1] tabular-nums">
               {benefit.length}/{CARD_BENEFIT_MAX_LENGTH}
@@ -6856,7 +6856,7 @@ function CardSheet({
         </div>
         <Button
           type="button"
-          className="h-11 w-full rounded-2xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-2xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => {
             onAction(
               card
@@ -6955,7 +6955,7 @@ function GoalSheet({
         </Field>
         <Button
           type="button"
-          className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => {
             onAction(
               goal
@@ -7102,7 +7102,7 @@ function MoneySheet({
         </Field>
         <Button
           type="button"
-          className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => {
             onSave({
               salaryAmount: parseManWonInput(salary) ?? 0,
@@ -7175,7 +7175,7 @@ function CategorySheet({
                 className={cn(
                   "rounded-xl py-2 text-[12px] font-medium",
                   bucket === opt.id
-                    ? "bg-[#1F9D6A] text-white"
+                    ? "bg-[#2DB87E] text-white"
                     : "bg-[#F4F5F7] text-[#4E5968] dark:bg-[#1C212B]",
                 )}
               >
@@ -7186,7 +7186,7 @@ function CategorySheet({
         </div>
         <Button
           type="button"
-          className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => {
             onAction(
               category
@@ -7634,7 +7634,7 @@ function TxModal({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-2xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-2xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => {
             if (type === "expense") {
               window.localStorage.setItem(LAST_CARD_KEY, cardId);
@@ -7762,7 +7762,7 @@ function BuyModal({
           </Button>
           <Button
             type="button"
-            className="h-11 rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+            className="h-11 rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
             onClick={onBought}
           >
             그래도 산다
@@ -7824,7 +7824,7 @@ function ResistModal({
                 className={cn(
                   "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors",
                   target === opt.id
-                    ? "border-[#1F9D6A] bg-[#E5F6EE]"
+                    ? "border-[#2DB87E] bg-[#E5F6EE]"
                     : "border-[#E5E8EB] bg-white dark:border-[#2A303C] dark:bg-[#1C212B]",
                 )}
               >
@@ -7843,7 +7843,7 @@ function ResistModal({
         <Button
           type="button"
           disabled={busy}
-          className="h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+          className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
           onClick={() => void onSubmit(parseWonInput(amount) ?? 0, memo, target)}
         >
           기록
@@ -7918,7 +7918,7 @@ function PinkCelebrationModal({
             </div>
             <Button
               type="button"
-              className="mt-3 h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+              className="mt-3 h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
               onClick={onClose}
             >
               확인
@@ -8154,7 +8154,7 @@ function RecapModal({
             <Button
               type="button"
               disabled={pending}
-              className="mt-3 h-11 w-full rounded-xl bg-[#1F9D6A] text-white hover:bg-[#178556]"
+              className="mt-3 h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
               onClick={() => void markClosed()}
             >
               마감 완료
