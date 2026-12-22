@@ -50,7 +50,7 @@ export async function POST(request: Request) {
 
   try {
     await ensureUserDefaults(result.account.id);
-    const cookie = mintSessionCookie({
+    const cookie = await mintSessionCookie({
       sub: accountSub(result.account.id),
       name: result.account.displayName,
       sv: result.sessionVersion,
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const message =
       error instanceof Error && error.message === "SESSION_SECRET_required"
-        ? "SESSION_SECRET이 필요합니다. 게시 설정을 확인해 주세요."
+        ? "로그인 세션을 준비하지 못했습니다. 잠시 뒤 다시 시도해 주세요."
         : "로그인 세션을 만들지 못했습니다.";
     return jsonError(message, 503);
   }

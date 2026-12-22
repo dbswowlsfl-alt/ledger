@@ -9,7 +9,7 @@ export type Viewer = {
 export async function requireViewer(
   request: Request,
 ): Promise<Viewer | Response> {
-  const session = readSessionFromRequest(request);
+  const session = await readSessionFromRequest(request);
   if (session && (await isSessionVersionValid(session))) {
     return { sub: session.sub, name: session.name };
   }
