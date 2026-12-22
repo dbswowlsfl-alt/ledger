@@ -307,34 +307,19 @@ html {
   animation: ledger-step-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes ledger-pane-from-right {
-  from {
-    opacity: 0;
-    transform: translateX(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
+/* 오늘 ↔ 목표 스와이프: 손가락을 따라 translate3d 로 움직이고, 놓으면 iOS 스타일
+   ease-out 곡선으로 제자리에 안착한다. 드래그 중에는 인라인 transition: none 으로
+   덮어쓴다. */
+.ledger-pane-track,
+.ledger-pane-thumb {
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes ledger-pane-from-left {
-  from {
-    opacity: 0;
-    transform: translateX(-14px);
+@media (prefers-reduced-motion: reduce) {
+  .ledger-pane-track,
+  .ledger-pane-thumb {
+    transition: none;
   }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.ledger-pane-from-right {
-  animation: ledger-pane-from-right 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.ledger-pane-from-left {
-  animation: ledger-pane-from-left 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (display-mode: borderless),
