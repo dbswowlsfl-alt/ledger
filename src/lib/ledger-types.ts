@@ -169,6 +169,18 @@ export type DiagnosisBar = {
   salaryRatio: number;
 };
 
+export type CheerPhoto = {
+  id: string;
+  dataUrl: string;
+  createdAt: string;
+};
+
+export type DailyRecap = {
+  date: string;
+  closed: boolean;
+  closedAt: string | null;
+};
+
 export type Dashboard = {
   today: string;
   weekStart: string;
@@ -245,6 +257,8 @@ export type Dashboard = {
   cardMonthTotal: number;
   unassignedCardSpend: number;
   resists: ResistLog[];
+  cheerPhotos: CheerPhoto[];
+  todayRecap: DailyRecap;
   calendarDays: Array<{
     date: string;
     expense: number;

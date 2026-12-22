@@ -2,19 +2,23 @@ import { jsonError, jsonOk, requireViewer } from "@/lib/api-auth";
 import {
   addCard,
   addCategory,
+  addCheerPhoto,
   addFixedCost,
   addResist,
   addSavingsGoal,
   addSubscription,
   addTransaction,
+  closeDay,
   deleteCard,
   deleteCategory,
+  deleteCheerPhoto,
   deleteFixedCost,
   deleteResist,
   deleteSavingsGoal,
   deleteSubscription,
   deleteTransaction,
   getDashboard,
+  reopenDay,
   saveSavingsLog,
   updateCard,
   updateCategory,
@@ -98,6 +102,14 @@ export async function POST(request: Request) {
       await updateSavingsGoal(viewer.sub, body);
     } else if (action === "delete_savings_goal") {
       await deleteSavingsGoal(viewer.sub, String(body.id ?? ""));
+    } else if (action === "add_cheer_photo") {
+      await addCheerPhoto(viewer.sub, body);
+    } else if (action === "delete_cheer_photo") {
+      await deleteCheerPhoto(viewer.sub, String(body.id ?? ""));
+    } else if (action === "close_day") {
+      await closeDay(viewer.sub, body);
+    } else if (action === "reopen_day") {
+      await reopenDay(viewer.sub, body);
     } else {
       return jsonError("알 수 없는 요청입니다.");
     }
