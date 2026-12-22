@@ -70,7 +70,7 @@ export function AnimatedModal({
         aria-modal="true"
         aria-label={ariaLabel}
         className={cn(
-          "relative z-[1] flex max-h-[86dvh] w-full flex-col overflow-hidden rounded-[28px] bg-white shadow-[0_20px_54px_rgba(0,0,0,0.28)] ring-1 ring-black/[0.06] transition-all duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] dark:bg-[#171A21] dark:ring-white/[0.08]",
+          "relative z-[1] flex max-h-[86dvh] w-full min-w-0 max-w-full flex-col overflow-hidden rounded-[28px] bg-white shadow-[0_20px_54px_rgba(0,0,0,0.28)] ring-1 ring-black/[0.06] transition-all duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] dark:bg-[#171A21] dark:ring-white/[0.08]",
           maxWidthClass,
           visible
             ? "translate-y-0 scale-100 opacity-100"

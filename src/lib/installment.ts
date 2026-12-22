@@ -107,6 +107,8 @@ export type CardBillSummary = {
   manualDue: boolean;
   baseDue: number;
   prepaidDeduction: number;
+  /** 모두의카드 페이백 차감액 (선결제 차감 후 남은 납부액에서 차감) */
+  paybackDeduction: number;
   dueAmount: number;
   billingDue: number;
 };
@@ -118,6 +120,7 @@ export type CardBillSummary = {
  * - When `includeExpectedBill` is on, the manually entered statement amount
  *   (minus this month's prepaid amount) is added to usage/performance.
  * - Installment plans contribute only their slice for `billingMonthKey`.
+ * - 모두의카드 페이백(paybackAmount)은 수입/지출이 아니라 결제일 납부액에서만 차감된다.
  */
 export function summarizeCardBill(input: {
   statementAmount: number;
@@ -125,7 +128,12 @@ export function summarizeCardBill(input: {
   monthItems: BillingTx[];
   billingItems: BillingTx[];
   billingMonthKey: string;
+  paybackAmount?: number;
 }): CardBillSummary {
+  const paybackAmount = Math.max(
+    0,
+    Math.trunc(Number.isFinite(input.paybackAmount) ? (input.paybackAmount as number) : 0),
+  );
   const statementAmount = Math.max(
     0,
     Math.trunc(Number.isFinite(input.statementAmount) ? input.statementAmount : 0),
@@ -146,7 +154,9 @@ export function summarizeCardBill(input: {
   const manualDue = statementAmount > 0;
   const baseDue = manualDue ? statementAmount : computedDue;
   const prepaidDeduction = Math.min(baseDue, prepaidThisMonth);
-  const dueAmount = Math.max(0, baseDue - prepaidThisMonth);
+  const afterPrepaid = Math.max(0, baseDue - prepaidThisMonth);
+  const paybackDeduction = Math.min(afterPrepaid, paybackAmount);
+  const dueAmount = Math.max(0, afterPrepaid - paybackDeduction);
   return {
     spent,
     monthExpenseTotal,
@@ -156,6 +166,7 @@ export function summarizeCardBill(input: {
     manualDue,
     baseDue,
     prepaidDeduction,
+    paybackDeduction,
     dueAmount,
     billingDue: dueAmount,
   };

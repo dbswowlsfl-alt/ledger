@@ -1,6 +1,7 @@
 import { jsonError, jsonOk, requireViewer } from "@/lib/api-auth";
 import {
   addCard,
+  addCardPayback,
   addCategory,
   addCheerPhoto,
   addDebtRepayment,
@@ -15,6 +16,7 @@ import {
   bulkUpdateTransactions,
   closeDay,
   deleteCard,
+  deleteCardPayback,
   deleteCategory,
   deleteCheerPhoto,
   deleteDebtRepayment,
@@ -149,6 +151,10 @@ export async function POST(request: Request) {
       await saveMilestoneLabels(viewer.sub, body);
     } else if (action === "set_budget_allocations") {
       await setBudgetAllocations(viewer.sub, body);
+    } else if (action === "add_card_payback") {
+      await addCardPayback(viewer.sub, body);
+    } else if (action === "delete_card_payback") {
+      await deleteCardPayback(viewer.sub, String(body.id ?? ""));
     } else if (action === "add_resell_buy") {
       const created = await addResellBuy(viewer.sub, body);
       createdId = created.id;
