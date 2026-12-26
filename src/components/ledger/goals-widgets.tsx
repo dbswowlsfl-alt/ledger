@@ -28,7 +28,7 @@ export function DebtGaugeCard({
   const configured = debt.initialAmount > 0;
   const done = configured && debt.remainingAmount <= 0;
   return (
-    <Card>
+    <Card className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-[14px] font-semibold">
           <HandCoins className="size-4 text-[#1F9D6A]" />
@@ -36,7 +36,7 @@ export function DebtGaugeCard({
         </p>
         <button
           type="button"
-          className="shrink-0 text-[12px] font-medium text-[#1F9D6A]"
+          className="-my-2.5 inline-flex min-h-[44px] shrink-0 items-center px-1 text-[12px] font-medium text-[#1F9D6A]"
           onClick={onEdit}
         >
           {configured ? "빚 설정" : "빚 설정하기"}
@@ -45,7 +45,7 @@ export function DebtGaugeCard({
       {!configured ? (
         <button
           type="button"
-          className="mt-2.5 w-full rounded-xl border border-dashed border-[#D7DCE1] px-3.5 py-3.5 text-left text-[12.5px] font-medium text-[#6B7684] dark:border-[#2A303C]"
+          className="w-full rounded-xl bg-[#F7F8FA] px-3.5 py-3.5 text-left text-[12.5px] font-medium text-[#6B7684] dark:bg-[#1C212B]"
           onClick={onEdit}
         >
           아직 설정한 빚이 없어요.{" "}
@@ -53,7 +53,7 @@ export function DebtGaugeCard({
         </button>
       ) : (
         <>
-          <div className="mt-2 flex items-end justify-between gap-2">
+          <div className="flex items-end justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[11.5px] font-normal text-[#8B95A1]">남은 빚</p>
               <p className="mt-0.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums text-[#191F28] dark:text-[#F2F4F6]">
@@ -64,26 +64,26 @@ export function DebtGaugeCard({
               {done ? "완납!" : formatRatio(debt.progress)}
             </p>
           </div>
-          <div className="mt-3">
+          <div className="flex flex-col gap-1.5">
             <ProgressBar value={debt.repaidAmount} max={debt.initialAmount} />
+            <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#8B95A1]">
+              <span className="tabular-nums">
+                갚은 돈 {money(debt.repaidAmount, hide)} / {money(debt.initialAmount, hide)}
+              </span>
+              <span className="shrink-0 font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+                {debt.payoffLabel ||
+                  (debt.monthlyTarget > 0
+                    ? `${debt.monthsLeft}개월 남음`
+                    : "월 목표를 정하면 완납일이 보여요")}
+              </span>
+            </div>
           </div>
-          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px] text-[#8B95A1]">
-            <span className="tabular-nums">
-              갚은 돈 {money(debt.repaidAmount, hide)} / {money(debt.initialAmount, hide)}
-            </span>
-            <span className="shrink-0 font-medium text-[#4E5968] dark:text-[#C5CDD6]">
-              {debt.payoffLabel ||
-                (debt.monthlyTarget > 0
-                  ? `${debt.monthsLeft}개월 남음`
-                  : "월 목표를 정하면 완납일이 보여요")}
-            </span>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[#6B7684]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[#6B7684]">
             <span>월 목표 {money(debt.monthlyTarget, hide)}</span>
             {debt.payday ? <span>· {debt.payday}일 상환</span> : null}
             <span>· 이번 달 {money(debt.repaidThisMonth, hide)} 갚음</span>
           </div>
-          <div className="mt-2 flex gap-1.5 text-[10.5px] font-medium">
+          <div className="flex gap-1.5 text-[10.5px] font-medium">
             {([25, 50, 75, 100] as const).map((pct) => (
               <span
                 key={pct}
@@ -101,13 +101,13 @@ export function DebtGaugeCard({
           <Button
             type="button"
             disabled={debt.remainingAmount <= 0}
-            className="mt-3 h-10 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
+            className="h-11 w-full rounded-xl bg-[#2DB87E] text-white hover:bg-[#24A06D]"
             onClick={onRepay}
           >
             {debt.remainingAmount <= 0 ? "완납했어요!" : "빚 갚기"}
           </Button>
           {debt.repayments.length > 0 ? (
-            <details className="mt-2.5">
+            <details>
               <summary className="cursor-pointer list-none text-[11.5px] font-medium text-[#8B95A1]">
                 상환 기록 {debt.repayments.length}건
               </summary>

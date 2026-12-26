@@ -235,29 +235,31 @@ export function TodayHero({
   const weekDaily = dailyAllowance(dash.weekLivingLeft, dash.today, dash.weekEnd);
 
   return (
-    <div className="rounded-[22px] bg-white px-4 pt-4 pb-3.5 shadow-[0_1px_2px_rgba(25,31,40,0.04)] ring-1 ring-black/[0.05] dark:bg-[#1C212B] dark:ring-white/[0.06]">
-      <div className="flex items-start justify-between gap-3">
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-3">
-          <HeroAmount label="이번 달" amount={dash.monthExpense} hide={hide} />
-          <HeroAmount label="오늘" amount={dash.todayExpense} hide={hide} />
+    <div className="flex flex-col gap-4 rounded-[22px] bg-white px-4 pt-4 pb-3.5 shadow-[0_1px_2px_rgba(25,31,40,0.04)] ring-1 ring-black/[0.05] dark:bg-[#1C212B] dark:ring-white/[0.06]">
+      <div className="flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="grid min-w-0 flex-1 grid-cols-2 gap-3">
+            <HeroAmount label="이번 달" amount={dash.monthExpense} hide={hide} />
+            <HeroAmount label="오늘" amount={dash.todayExpense} hide={hide} />
+          </div>
+          {warming ? (
+            <span className="mt-0.5 shrink-0 rounded-full bg-[#F2F4F6] px-2 py-0.5 text-[10.5px] font-medium text-[#8B95A1] dark:bg-[#2A303C]">
+              워밍업
+            </span>
+          ) : null}
         </div>
-        {warming ? (
-          <span className="mt-0.5 shrink-0 rounded-full bg-[#F2F4F6] px-2 py-0.5 text-[10.5px] font-medium text-[#8B95A1] dark:bg-[#2A303C]">
-            워밍업
-          </span>
+
+        {dash.monthIncome > 0 ? (
+          <p className="flex items-baseline gap-1.5 text-[12px] font-medium text-[#8B95A1]">
+            이번 달 수입{" "}
+            <span className="text-[13px] font-semibold tabular-nums tone-text-ok">
+              +{money(dash.monthIncome, hide)}
+            </span>
+          </p>
         ) : null}
       </div>
 
-      {dash.monthIncome > 0 ? (
-        <p className="mt-2 flex items-baseline gap-1.5 text-[12px] font-medium text-[#8B95A1]">
-          이번 달 수입{" "}
-          <span className="text-[13px] font-semibold tabular-nums tone-text-ok">
-            +{money(dash.monthIncome, hide)}
-          </span>
-        </p>
-      ) : null}
-
-      <div className="mt-3.5 border-t border-[#F2F4F6] pt-3 dark:border-[#2A303C]">
+      <div className="flex flex-col gap-3">
         {hasBudget ? (
           <>
             <div className="flex items-center justify-between gap-2">
@@ -293,13 +295,13 @@ export function TodayHero({
                 )}
               </p>
             </div>
-            <div className="mt-2.5">
+            <div className="flex flex-col gap-1.5">
               <ProgressBar
                 value={dash.weekExpense}
                 max={dash.weeklyLivingBudget}
                 tone={weekTone}
               />
-              <div className="mt-1.5 flex items-center justify-between text-[11.5px] text-[#8B95A1]">
+              <div className="flex items-center justify-between text-[11.5px] text-[#8B95A1]">
                 <span>
                   {money(dash.weekExpense, hide)} / {money(dash.weeklyLivingBudget, hide)}
                 </span>
@@ -308,21 +310,21 @@ export function TodayHero({
                 </span>
               </div>
             </div>
-            <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-              <div className="rounded-xl bg-[#F7F8FA] px-2.5 py-2 dark:bg-[#171A21]">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl bg-[#F7F8FA] px-3 py-2 dark:bg-[#171A21]">
                 <p className="text-[10.5px] font-normal text-[#8B95A1]">이번 주 예산</p>
                 <p className="mt-0.5 text-[12.5px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
                   {money(dash.weeklyLivingBudget, hide)}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#F7F8FA] px-2.5 py-2 dark:bg-[#171A21]">
+              <div className="rounded-xl bg-[#F7F8FA] px-3 py-2 dark:bg-[#171A21]">
                 <p className="text-[10.5px] font-normal text-[#8B95A1]">이번 주 마감</p>
                 <p className="mt-0.5 text-[12.5px] font-semibold text-[#191F28] dark:text-[#F2F4F6]">
                   {weekDday}
                 </p>
                 <p className="text-[10px] text-[#8B95A1]">{formatKoreanDateShort(dash.weekEnd)}</p>
               </div>
-              <div className="rounded-xl bg-[#F7F8FA] px-2.5 py-2 dark:bg-[#171A21]">
+              <div className="rounded-xl bg-[#F7F8FA] px-3 py-2 dark:bg-[#171A21]">
                 <p className="text-[10.5px] font-normal text-[#8B95A1]">하루 권장</p>
                 <p className={cn("mt-0.5 text-[12.5px] font-semibold", toneText(weekTone))}>
                   {money(weekDaily, hide)}
@@ -330,10 +332,10 @@ export function TodayHero({
                 <p className="text-[10px] text-[#8B95A1]">{weekDaysLeft}일 남음</p>
               </div>
             </div>
-            <p className="mt-2 text-[11.5px] font-normal text-[#8B95A1]">
+            <p className="text-[11.5px] font-normal text-[#8B95A1]">
               이 속도면 이번 주 약 {money(dash.weekProjectedExpense, hide)} 예상
             </p>
-            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#F2F4F6] pt-2 dark:border-[#2A303C]">
+            <div className="flex items-center justify-between gap-2">
               <p className="min-w-0 truncate text-[11.5px] text-[#8B95A1]">
                 이번 달 남은 생활비{" "}
                 <b className="font-semibold text-[#4E5968] dark:text-[#C5CDD6]">
@@ -342,7 +344,7 @@ export function TodayHero({
               </p>
               <button
                 type="button"
-                className="shrink-0 text-[11.5px] font-medium text-[#1F9D6A]"
+                className="-my-2.5 inline-flex min-h-[44px] shrink-0 items-center px-1 text-[11.5px] font-medium text-[#1F9D6A]"
                 onClick={onOpenMoney}
               >
                 월급 배분 보기

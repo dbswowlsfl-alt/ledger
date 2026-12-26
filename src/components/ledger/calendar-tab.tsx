@@ -44,7 +44,8 @@ export function CalendarTab({
       <div className="flex items-center justify-between">
         <button
           type="button"
-          className="grid size-8 place-items-center rounded-full hover:bg-[#F4F5F7]"
+          aria-label="이전 달"
+          className="grid min-h-[44px] min-w-[44px] place-items-center rounded-full hover:bg-[#F4F5F7]"
           onClick={() => onPick(addDaysKey(`${viewDate.slice(0, 7)}-01`, -1))}
         >
           <ChevronLeft className="size-4" />
@@ -54,7 +55,8 @@ export function CalendarTab({
         </p>
         <button
           type="button"
-          className="grid size-8 place-items-center rounded-full hover:bg-[#F4F5F7]"
+          aria-label="다음 달"
+          className="grid min-h-[44px] min-w-[44px] place-items-center rounded-full hover:bg-[#F4F5F7]"
           onClick={() => {
             const nextMonth = m === 12 ? 1 : m! + 1;
             const nextYear = m === 12 ? y! + 1 : y!;
