@@ -9,6 +9,12 @@ import { parseWonInput } from "@/lib/money";
 import { cheerForSpend, summarizeDay } from "@/lib/recap";
 import { type Dashboard } from "@/lib/ledger-types";
 import { formatClockKst, formatKoreanDate } from "@/lib/time";
+import {
+  WONPIL_BIRTHDAY_MESSAGE,
+  isWonpilBirthday,
+  mergeCheerPhotoSrcs,
+  pickWonpilQuote,
+} from "@/lib/wonpil-bundle";
 import { cn } from "@/lib/utils";
 
 import { PostResult, PinkCelebrationState } from "../types";
@@ -197,7 +203,21 @@ export function PinkCelebrationModal({
   dash: Dashboard;
   onClose: () => void;
 }) {
-  const photo = dash.cheerPhotos?.[0] ?? null;
+  const photos = useMemo(() => mergeCheerPhotoSrcs(dash.cheerPhotos), [dash.cheerPhotos]);
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [wonpilQuote, setWonpilQuote] = useState("");
+  const [wonpilBirthday] = useState(() => isWonpilBirthday());
+  const pinkKey = pink?.key ?? null;
+
+  // 칭찬 카드가 새로 열릴 때마다 사진 시작 위치와 원필 문구를 새로 고른다.
+  useEffect(() => {
+    if (pinkKey == null) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPhotoIndex(Math.floor(Math.random() * Math.max(1, photos.length)));
+    setWonpilQuote(pickWonpilQuote());
+  }, [pinkKey, photos.length]);
+
+  const photo = photos.length > 0 ? (photos[photoIndex % photos.length] ?? null) : null;
   return (
     <AnimatedModal open={pink != null} onClose={onClose} ariaLabel="원필이 칭찬 카드" fixed>
       {pink ? (
@@ -222,7 +242,7 @@ export function PinkCelebrationModal({
                   {photo ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
-                      src={photo.dataUrl}
+                      src={photo}
                       alt="응원 사진"
                       className="size-full object-cover"
                     />
@@ -248,6 +268,16 @@ export function PinkCelebrationModal({
               {pink.detail ? (
                 <p className="mt-1.5 text-[12px] font-normal text-[#6B7684] dark:text-[#C9B2C0]">
                   {pink.detail}
+                </p>
+              ) : null}
+              {wonpilQuote ? (
+                <p className="mt-2 whitespace-pre-line text-[12px] leading-snug font-normal text-[#8B5C74] dark:text-[#D2B6C4]">
+                  {wonpilQuote}
+                </p>
+              ) : null}
+              {wonpilBirthday ? (
+                <p className="mt-1.5 text-[11px] leading-snug font-medium text-[#E91E8C] dark:text-[#FF8BC4]">
+                  {WONPIL_BIRTHDAY_MESSAGE}
                 </p>
               ) : null}
             </div>
@@ -285,8 +315,19 @@ export function RecapModal({
   const [quoteSeed] = useState(() => Math.floor(Math.random() * 100_000));
   const [quoteTick, setQuoteTick] = useState(0);
   const [pending, setPending] = useState(false);
-  const photos = dash.cheerPhotos ?? [];
+  const [wonpilQuote, setWonpilQuote] = useState(() => pickWonpilQuote());
+  const [wonpilBirthday] = useState(() => isWonpilBirthday());
+  const photos = useMemo(() => mergeCheerPhotoSrcs(dash.cheerPhotos), [dash.cheerPhotos]);
   const photo = photos.length > 0 ? (photos[photoIndex % photos.length] ?? null) : null;
+
+  // 리캡을 열 때마다 사진 시작 위치를 새로 고르고 원필 문구도 바꿔 준다.
+  useEffect(() => {
+    if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPhotoIndex(Math.floor(Math.random() * Math.max(1, photos.length)));
+    setWonpilQuote((prev) => pickWonpilQuote({ exclude: prev }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const summary = useMemo(() => summarizeDay(dash.todayItems), [dash.todayItems]);
   const hasAnyExpense = dash.todayItems.some((item) => item.type === "expense");
   // 통계 제외 지출만 있는 날은 0원(무지출) 티어가 아니라 그 지출을 기준으로 평가한다.
@@ -364,7 +405,7 @@ export function RecapModal({
                       <>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={photo.dataUrl}
+                          src={photo}
                           alt="응원 사진"
                           className="size-full rounded-2xl object-cover"
                         />
@@ -385,6 +426,7 @@ export function RecapModal({
                     onClick={() => {
                       setPhotoIndex((index) => (index + 1) % photos.length);
                       setQuoteTick((t) => t + 1);
+                      setWonpilQuote((prev) => pickWonpilQuote({ exclude: prev }));
                     }}
                   >
                     <RefreshCw className="size-3.5" />
@@ -404,17 +446,30 @@ export function RecapModal({
                 <p className="mt-1.5 text-[20px] leading-tight font-semibold tracking-tight text-[#191F28] dark:text-[#FCE7F0]">
                   {cheer.message}
                 </p>
+                {wonpilQuote ? (
+                  <p className="mt-1.5 whitespace-pre-line text-[12px] leading-snug font-normal text-[#8B5C74] dark:text-[#D2B6C4]">
+                    {wonpilQuote}
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   aria-label="응원 문구 바꾸기"
-                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/70 px-2 py-0.5 text-[10.5px] font-medium text-[#8B95A1] transition-colors hover:text-[#E91E8C] dark:bg-[#1A1216]/60 dark:text-[#A3AEB9]"
-                  onClick={() => setQuoteTick((t) => t + 1)}
+                  className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/70 px-2 py-0.5 text-[10.5px] font-medium text-[#8B95A1] transition-colors hover:text-[#E91E8C] dark:bg-[#1A1216]/60 dark:text-[#A3AEB9]"
+                  onClick={() => {
+                    setQuoteTick((t) => t + 1);
+                    setWonpilQuote((prev) => pickWonpilQuote({ exclude: prev }));
+                  }}
                 >
                   <RefreshCw className="size-3" />
                   문구 바꾸기
                 </button>
               </div>
             </div>
+            {wonpilBirthday ? (
+              <p className="mt-2 text-center text-[11px] leading-snug font-medium text-[#E91E8C] dark:text-[#FF8BC4]">
+                {WONPIL_BIRTHDAY_MESSAGE}
+              </p>
+            ) : null}
             <div className="mt-3">
               <div
                 className="relative h-3 overflow-hidden rounded-full bg-white/90 shadow-inner dark:bg-[#1A1216]/80"

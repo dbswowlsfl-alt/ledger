@@ -10,6 +10,12 @@ import { cheerForSpend } from "@/lib/recap";
 import { type Dashboard, type ResellItem, type Transaction } from "@/lib/ledger-types";
 import { resellNetProfit, resellProfitLabel, resellProfitTone } from "@/lib/resell";
 import { daysInclusive, formatKoreanDateShort, todayKeyKst } from "@/lib/time";
+import {
+  WONPIL_BIRTHDAY_MESSAGE,
+  isWonpilBirthday,
+  mergeCheerPhotoSrcs,
+  pickWonpilQuote,
+} from "@/lib/wonpil-bundle";
 import { cn } from "@/lib/utils";
 
 import { PostResult } from "./types";
@@ -382,11 +388,15 @@ export function CheerPhotoStrip({
   hide: boolean;
   onOpenSettings: () => void;
 }) {
-  const photos = dash.cheerPhotos ?? [];
-  const [index, setIndex] = useState(0);
+  const photos = useMemo(() => mergeCheerPhotoSrcs(dash.cheerPhotos), [dash.cheerPhotos]);
+  const [index, setIndex] = useState(() =>
+    Math.floor(Math.random() * Math.max(1, mergeCheerPhotoSrcs(dash.cheerPhotos).length)),
+  );
   // 임의의 시작 시드(컴포넌트는 대시보드를 받은 뒤에만 그려져 서버/하이드레이션 불일치 없음)
   const [quoteSeed] = useState(() => Math.floor(Math.random() * 100_000));
   const [quoteTick, setQuoteTick] = useState(0);
+  const [wonpilQuote, setWonpilQuote] = useState(() => pickWonpilQuote());
+  const [wonpilBirthday] = useState(() => isWonpilBirthday());
   const photo = photos.length > 0 ? (photos[index % photos.length] ?? null) : null;
   const quotesKey = JSON.stringify(dash.settings.cheerQuotes ?? {});
   const cheer = useMemo(
@@ -409,7 +419,9 @@ export function CheerPhotoStrip({
   function shufflePhotoAndQuote() {
     if (photos.length > 1) setIndex((i) => (i + 1) % photos.length);
     setQuoteTick((t) => t + 1);
+    setWonpilQuote((prev) => pickWonpilQuote({ exclude: prev }));
   }
+  const hasOwnPhotos = (dash.cheerPhotos?.length ?? 0) > 0;
   return (
     <Card className="px-3.5 py-3">
       <div className="flex items-center gap-3">
@@ -418,7 +430,7 @@ export function CheerPhotoStrip({
             {photo ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
-                src={photo.dataUrl}
+                src={photo}
                 alt="원필이 응원 사진"
                 className="size-full object-cover"
               />
@@ -457,19 +469,32 @@ export function CheerPhotoStrip({
               aria-label="응원 문구 바꾸기"
               title="다른 응원 문구"
               className="grid size-5 shrink-0 place-items-center rounded-full text-[#B0B8C1] transition-colors hover:bg-[#F2F4F6] hover:text-[#E91E8C] dark:hover:bg-[#1C212B]"
-              onClick={() => setQuoteTick((t) => t + 1)}
+              onClick={() => {
+                setQuoteTick((t) => t + 1);
+                setWonpilQuote((prev) => pickWonpilQuote({ exclude: prev }));
+              }}
             >
               <RefreshCw className="size-3" />
             </button>
           </div>
-          {!photo ? (
+          {wonpilQuote ? (
+            <p className="mt-0.5 whitespace-pre-line text-[11px] leading-4 font-normal text-[#8B95A1] dark:text-[#A3AEB9]">
+              {wonpilQuote}
+            </p>
+          ) : null}
+          {wonpilBirthday ? (
+            <p className="mt-0.5 text-[10.5px] leading-4 font-medium text-[#E91E8C] dark:text-[#FF8BC4]">
+              {WONPIL_BIRTHDAY_MESSAGE}
+            </p>
+          ) : null}
+          {!hasOwnPhotos ? (
             <button
               type="button"
               className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-medium text-[#1F9D6A]"
               onClick={onOpenSettings}
             >
               <ImagePlus className="size-3.5" />
-              응원 사진 추가
+              내 응원 사진 추가
             </button>
           ) : null}
         </div>
