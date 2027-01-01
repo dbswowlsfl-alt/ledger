@@ -9,6 +9,7 @@ import { fileToCheerPhotoDataUrl } from "@/lib/photo";
 import { CHEER_QUOTE_MAX_LENGTH, CHEER_QUOTES_MAX_PER_TONE, DEFAULT_CHEER_QUOTES, MAX_CHEER_PHOTO_DATA_URL_LENGTH, MAX_CHEER_PHOTOS, RECAP_TONES, type RecapTone } from "@/lib/recap";
 import { isLedgerDesktop, notifyDesktopMinimizeToTray } from "@/lib/popup";
 import { isMinimizeToTrayEnabled, setMinimizeToTrayEnabled } from "@/lib/settings";
+import { BUNDLED_WONPIL_PHOTOS } from "@/lib/wonpil-bundle";
 import { type CheerQuotes, type Dashboard, type TxType } from "@/lib/ledger-types";
 import { DEFAULT_MILESTONES, mergeMilestones } from "@/lib/milestone";
 import { formatKoreanDate, monthKeyLabel, paydayForMonth } from "@/lib/time";
@@ -532,7 +533,7 @@ export function SettingsTab({
 
       <AccordionSection
         title="앱 · 백업"
-        summary={`응원 사진 ${photos.length}장 · ${dark ? "다크" : "라이트"}`}
+        summary={`응원 사진 ${photos.length + BUNDLED_WONPIL_PHOTOS.length}장 · ${dark ? "다크" : "라이트"}`}
       >
         <div className="space-y-2.5">
           <div className="space-y-3 rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
@@ -567,7 +568,7 @@ export function SettingsTab({
                 응원 사진
               </p>
               <span className="text-[11.5px] font-normal text-[#8B95A1]">
-                {photos.length}/{MAX_CHEER_PHOTOS}
+                내 사진 {photos.length}/{MAX_CHEER_PHOTOS}
               </span>
             </div>
             <div className={photos.length > 0 ? "grid grid-cols-3 gap-2" : ""}>
@@ -622,6 +623,34 @@ export function SettingsTab({
             <p className="mt-2 text-[11px] leading-4 text-[#8B95A1]">
               여러 장을 한 번에 고를 수 있어요 (최대 {MAX_CHEER_PHOTOS}장)
             </p>
+            <div className="mt-3 border-t border-[#F2F4F6] pt-3 dark:border-[#2A303C]">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[12px] font-medium text-[#4E5968] dark:text-[#C5CDD6]">
+                  기본 제공 사진
+                </p>
+                <span className="text-[11px] font-normal text-[#8B95A1]">
+                  {BUNDLED_WONPIL_PHOTOS.length}장
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {BUNDLED_WONPIL_PHOTOS.map((photo) => (
+                  <div
+                    key={photo.id}
+                    className="relative aspect-square overflow-hidden rounded-2xl bg-[#F7F8FA] dark:bg-[#1C212B]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photo.src}
+                      alt="기본 응원 사진"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute top-1.5 left-1.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[10px] font-medium leading-none text-white backdrop-blur-sm">
+                      기본
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="rounded-2xl bg-white px-3.5 py-3 dark:bg-[#171A21]">
